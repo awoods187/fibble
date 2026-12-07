@@ -8,7 +8,7 @@ allowBuilds:
   esbuild: true
 
 catalog:
-  '@anthropic-ai/sdk': 1.16.0
+  '@anthropic-ai/sdk': 1.17.0
   '@eslint/js': 10.0.1
   '@neondatabase/serverless': 1.2.2
   '@tailwindcss/postcss': 4.3.5
@@ -19,7 +19,7 @@ catalog:
   eslint-config-next: 16.5.0
   eslint-config-prettier: 10.1.9
   next: 16.5.0
-  prettier: 3.10.1
+  prettier: 3.10.2
   react: 19.3.1
   react-dom: 19.3.1
   tailwindcss: 4.3.5
