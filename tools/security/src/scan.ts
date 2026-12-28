@@ -32,6 +32,8 @@ export const SECRET_ENV_NAMES = [
   'TAVILY_API_KEY',
   'DATABASE_URL',
   'DATABASE_URL_PUBLISHER',
+  // Write-only, so a leak only allows junk events; still kept on the server.
+  'POSTHOG_KEY',
 ] as const;
 
 /** Placeholder passwords that docs and examples use in connection strings. */
@@ -45,6 +47,11 @@ export const VALUE_RULES: Rule[] = [
     pattern: /sk-ant-[A-Za-z0-9_-]{20,}/g,
   },
   { id: 'tavily-key', description: 'Tavily API key', pattern: /tvly-[A-Za-z0-9_-]{20,}/g },
+  {
+    id: 'posthog-personal-key',
+    description: 'PostHog personal API key (can read the project; the app never needs one)',
+    pattern: /\bphx_[A-Za-z0-9]{20,}/g,
+  },
   {
     id: 'github-token',
     description: 'GitHub token',

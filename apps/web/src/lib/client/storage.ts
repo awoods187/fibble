@@ -2,6 +2,9 @@ import {
   emptyStats,
   type GameState,
   GameStateSchema,
+  markSent,
+  PuzzleDateSchema,
+  SentEventsSchema,
   type Stats,
   StatsSchema,
 } from '@fibble/shared';
@@ -15,6 +18,10 @@ import {
 const GAME_KEY = (date: string) => `fibble:game:${date}`;
 const STATS_KEY = 'fibble:stats';
 const HOWTO_KEY = 'fibble:seen-howto';
+// Not a field of `fibble:stats`: a tab still running older code would reject the new field and
+// reset the player's streak.
+const FIRST_FINISH_KEY = 'fibble:first-finish';
+const SENT_KEY = 'fibble:sent-events';
 
 function read(key: string): unknown {
   try {
@@ -52,3 +59,25 @@ export const markHowToSeen = () => write(HOWTO_KEY, true);
 
 /** A first-time visitor: no stats and never saw the how-to. */
 export const isFirstVisit = () => !hasSeenHowTo() && loadStats().played === 0;
+
+/** The first day this browser finished, or undefined if none, or if it was before we kept it. */
+export function loadFirstFinish(): string | undefined {
+  const parsed = PuzzleDateSchema.safeParse(read(FIRST_FINISH_KEY));
+  return parsed.success ? parsed.data : undefined;
+}
+
+export const saveFirstFinish = (date: string) => write(FIRST_FINISH_KEY, date);
+
+/** Backs up `fibble:sent-events` while the page is open, in case storage is blocked. */
+const sentHere = new Set<string>();
+
+/** True the first time an event is claimed for a day, so each is sent once per browser. */
+export function claimEvent(date: string, key: string): boolean {
+  const saved = SentEventsSchema.safeParse(read(SENT_KEY));
+  const next = markSent(saved.success ? saved.data : undefined, date, key);
+  const id = `${date} ${key}`;
+  if (!next || sentHere.has(id)) return false;
+  sentHere.add(id);
+  write(SENT_KEY, next);
+  return true;
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  daysBetween,
   isDateArchived,
   isDateReleased,
   isValidDateString,
@@ -59,6 +60,14 @@ describe('isDateArchived', () => {
 
   it('is true once the grace period ends', () => {
     expect(isDateArchived(date, new Date('2026-11-26T12:00:00.000Z'))).toBe(true);
+  });
+});
+
+describe('daysBetween', () => {
+  it('counts whole days either way, across year ends', () => {
+    expect(daysBetween('2026-12-29', '2027-01-05')).toBe(7);
+    expect(daysBetween('2027-01-05', '2027-01-05')).toBe(0);
+    expect(daysBetween('2027-01-05', '2027-01-04')).toBe(-1);
   });
 });
 

@@ -61,7 +61,9 @@ op read "op://Private/fibble-neon-publisher/connection string" \
    - `ENABLE_EXPERIMENTAL_COREPACK` = `1` (all environments), so Vercel uses the pinned pnpm
    - `DATABASE_URL` = the reader's connection string (**Production only**)
 
-   Preview deployments get no database, so they serve the sample days.
+   - `POSTHOG_KEY` = the PostHog project API key (**Production only**; see [Analytics](#analytics))
+
+   Preview deployments get no database, so they serve the sample days, and count nothing.
 
 4. **Deploy.** Vercel's default is Node 26, which matches `.nvmrc`.
 5. **Firewall:** add a rate-limit rule on paths starting with `/api/` (for example 60
@@ -91,6 +93,59 @@ SELECT date, round, card + 1 AS card, reason, count(*) AS reports, max(created_a
 FROM reports GROUP BY date, round, card, reason, statement
 ORDER BY latest DESC LIMIT 50;
 ```
+
+## Analytics
+
+Anonymous counts go to PostHog through our own `/api/event`
+([ADR 0016](adr/0016-analytics-posthog.md)). To set it up:
+
+1. Create a PostHog project named `fibble` in the **US** region. Skip its install steps: there is
+   no script to add. (For an EU project, also set `POSTHOG_HOST` to `https://eu.i.posthog.com`.)
+2. In the project settings, turn on discarding client IP data. PostHog only ever sees our server's
+   address, so this is a backstop.
+3. Copy the **project API key** (starts with `phc_`) into Vercel as `POSTHOG_KEY`, Production only,
+   and redeploy. Never use a personal API key (`phx_`), which can read the project.
+4. Play today's puzzle on the live site and check that events appear in PostHog's **Activity** view.
+
+| Event            | Sent when                           | Properties besides `puzzle` and `date`     |
+| ---------------- | ----------------------------------- | ------------------------------------------ |
+| `day_started`    | Round 1 first shows                 | `newPlayer`, `fromShare`, `daysSinceFirst` |
+| `round_answered` | A round's answer comes back         | `round`, `category`, `correct`, `seconds`  |
+| `day_finished`   | Round 5 is answered                 | `score`, `seconds`, `daysSinceFirst`       |
+| `result_shared`  | Share is tapped                     | none                                       |
+| `source_opened`  | A Wikipedia article is first opened | none                                       |
+
+Each is sent once per browser per day, so **use total counts, never unique users**: every event has
+its own random ID. In PostHog's SQL editor, the PRD's daily metrics are:
+
+```sql
+SELECT toInt(properties.puzzle) AS puzzle,
+  countIf(event = 'day_started') AS started,
+  countIf(event = 'day_finished') AS finished,
+  round(100 * finished / started) AS completion_pct,
+  round(avgIf(toFloat(properties.score), event = 'day_finished'), 2) AS avg_score,
+  round(100 * countIf(event = 'result_shared') / finished) AS share_pct,
+  round(100 * countIf(event = 'source_opened') / finished) AS source_pct
+FROM events
+WHERE event IN ('day_started', 'day_finished', 'result_shared', 'source_opened')
+GROUP BY puzzle ORDER BY puzzle DESC
+```
+
+Retention, by the day players first finished:
+
+```sql
+SELECT toInt(properties.puzzle) - toInt(properties.daysSinceFirst) AS first_puzzle,
+  countIf(event = 'day_finished' AND toInt(properties.daysSinceFirst) = 0) AS new_finishers,
+  countIf(event = 'day_started' AND toInt(properties.daysSinceFirst) = 1) AS back_day_1,
+  countIf(event = 'day_started' AND toInt(properties.daysSinceFirst) = 7) AS back_day_7,
+  countIf(event = 'day_started' AND toInt(properties.daysSinceFirst) = 30) AS back_day_30
+FROM events
+WHERE event IN ('day_started', 'day_finished') AND properties.daysSinceFirst IS NOT NULL
+GROUP BY first_puzzle ORDER BY first_puzzle DESC
+```
+
+For fool rates, count `round_answered` broken down by `puzzle`, `round` and `correct`. For
+share-driven arrivals, count `day_started` where `newPlayer` is true, broken down by `fromShare`.
 
 ## Kill switch: replacing a live round
 

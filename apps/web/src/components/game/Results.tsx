@@ -12,10 +12,12 @@ import {
   roundOutcomes,
   roundTimes,
   score,
+  shareLink,
   type Stats,
   wasReplaced,
 } from '@fibble/shared';
 import { useState } from 'react';
+import { trackShared, trackSourceOpened } from '@/lib/client/analytics';
 import { Countdown } from './Countdown';
 import { HapticsToggle } from './HapticsToggle';
 
@@ -40,11 +42,13 @@ export function Results({ puzzle, game, stats, today }: Props) {
     puzzleNumber: puzzle.puzzleNumber,
     rounds: outcomes.map(Boolean),
     streak,
+    link: shareLink(window.location.host),
   });
   const maxBar = Math.max(1, ...stats.histogram);
   const totalTime = times.reduce<number>((a, t) => a + (t ?? 0), 0);
 
   async function share() {
+    trackShared(puzzle.date);
     try {
       if (navigator.share) {
         await navigator.share({ text: shareText });
@@ -173,6 +177,7 @@ export function Results({ puzzle, game, stats, today }: Props) {
                   href={t.source.url}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackSourceOpened(puzzle.date)}
                   className="mt-2 inline-block text-xs text-silver-300 underline underline-offset-4"
                 >
                   Wikipedia: {t.source.title} ↗

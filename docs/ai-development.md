@@ -548,3 +548,14 @@ Built PRD F15: `pnpm kill-switch` replaces a live round with an approved spare, 
 sets spares aside ([ADR 0015](adr/0015-kill-switch.md)). Reading the game code first showed the
 harder half: a player with the old cards open would have been graded against the new round, so
 answers now carry a fingerprint of the cards.
+
+### Follow-up: analytics
+
+Built PRD F13 with PostHog ([ADR 0016](adr/0016-analytics-posthog.md)). Reading PostHog's docs
+first changed the design: its cookieless mode gives each player a new identity every day, so it
+can't measure retention. The browser works out "days since first finish" from its own storage
+instead, and our server relays the counts with no player ID.
+
+Checked by playing two days in headless Chrome against a production build and a fake PostHog. The
+second day used a UTC+14 clock, to see day-1 retention. The same work turned up that shared results
+linked to `fibble.app`, which doesn't serve the game.

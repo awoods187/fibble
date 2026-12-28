@@ -175,6 +175,48 @@ export const ReportRequestSchema = z.strictObject({
   fingerprint: FingerprintSchema.optional(),
 });
 
+/* ---------- Analytics ---------- */
+
+/** Longest time an event reports: past an hour, the tab was just left open. */
+export const MAX_EVENT_SECONDS = 3600;
+const EventSecondsSchema = z.int().min(0).max(MAX_EVENT_SECONDS);
+/** Whole days since this browser first finished a Fibble; 0 on that day, left out if unknown. */
+const DaysSinceFirstSchema = z.int().min(0).optional();
+
+/**
+ * POST /api/event: what the game counts (PRD F13, ADR 0016). Strict, so nothing about the
+ * player can be added by accident: there's no ID, and two events can't be linked.
+ */
+export const GameEventSchema = z.discriminatedUnion('event', [
+  z.strictObject({
+    event: z.literal('day_started'),
+    date: PuzzleDateSchema,
+    /** This browser's first visit. */
+    newPlayer: z.boolean(),
+    /** Opened from a link in someone's shared result. */
+    fromShare: z.boolean(),
+    daysSinceFirst: DaysSinceFirstSchema,
+  }),
+  z.strictObject({
+    event: z.literal('round_answered'),
+    date: PuzzleDateSchema,
+    /** 1-based round number. */
+    round: z.int().min(1).max(ROUNDS_PER_PUZZLE),
+    correct: z.boolean(),
+    seconds: EventSecondsSchema.optional(),
+  }),
+  z.strictObject({
+    event: z.literal('day_finished'),
+    date: PuzzleDateSchema,
+    score: z.int().min(0).max(ROUNDS_PER_PUZZLE),
+    seconds: EventSecondsSchema,
+    daysSinceFirst: DaysSinceFirstSchema,
+  }),
+  z.strictObject({ event: z.literal('result_shared'), date: PuzzleDateSchema }),
+  z.strictObject({ event: z.literal('source_opened'), date: PuzzleDateSchema }),
+]);
+
+export type GameEvent = z.infer<typeof GameEventSchema>;
 export type PuzzleDate = z.infer<typeof PuzzleDateSchema>;
 export type Source = z.infer<typeof SourceSchema>;
 export type Statement = z.infer<typeof StatementSchema>;
