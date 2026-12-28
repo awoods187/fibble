@@ -35,11 +35,17 @@ export async function getPlayablePuzzle(
   return puzzle ? { ok: true, puzzle } : notFound;
 }
 
-/** Request bodies are tiny ({ "choice": n }, or a report); anything bigger is abuse, not a player. */
+/** Request bodies are tiny ({ "choice": n }, a report or an event); anything bigger is abuse, not a player. */
 export const MAX_BODY_BYTES = 1024;
 
 export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+
+/** Browsers let any site post a form or plain text here, but not JSON. */
+export const isJsonRequest = (request: Request) =>
+  /^application\/json\b/i.test(request.headers.get('content-type') ?? '');
+
+export const notJson = () => json({ error: 'Content-Type must be application/json' }, 415);
 
 /** Read a small JSON body, refusing anything large before reading it all. */
 export async function readSmallJson(

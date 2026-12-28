@@ -7,6 +7,7 @@ import {
   roundFingerprint,
 } from '@fibble/shared';
 import { useEffect, useRef } from 'react';
+import { trackSourceOpened } from '@/lib/client/analytics';
 import { ReportProblem } from './ReportProblem';
 
 interface Props {
@@ -81,6 +82,7 @@ export function Reveal({ date, round, result, isLast, onNext }: Props) {
                       href={truth.source.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => trackSourceOpened(date)}
                       className="self-start rounded-full border border-border px-3 py-1 text-xs text-silver-300 hover:border-silver-500"
                     >
                       Read on Wikipedia: {truth.source.title} ↗

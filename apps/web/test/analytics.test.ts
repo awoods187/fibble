@@ -1,0 +1,161 @@
+import { applyResult, chooseLie, type GameState, newGame, startRound } from '@fibble/shared';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+
+const DATE = '2027-01-05';
+
+function fakeStorage(broken = false) {
+  const m = new Map<string, string>();
+  const guard = () => {
+    if (broken) throw new Error('SecurityError');
+  };
+  return {
+    getItem: (k: string) => (guard(), m.get(k) ?? null),
+    setItem: (k: string, v: string) => (guard(), void m.set(k, v)),
+  };
+}
+
+/** Round n (0-4) answered in 9 seconds: card 0 picked, and it was the lie unless `wrong`. */
+function answer(state: GameState, n: number, wrong = false): GameState {
+  const r = chooseLie(startRound(state, n, 1_000), n, 0, 10_000);
+  if (!r.ok) throw new Error('locked');
+  const source = { title: 'T', url: 'https://en.wikipedia.org/wiki/T', revisionId: 1 };
+  const [lieIndex, a, b] = wrong ? ([1, 0, 2] as const) : ([0, 1, 2] as const);
+  return applyResult(r.state, n, {
+    round: n + 1,
+    choice: 0,
+    correct: !wrong,
+    lieIndex,
+    lieNote: '',
+    truths: [
+      { index: a, expansion: '', source },
+      { index: b, expansion: '', source },
+    ],
+  });
+}
+
+describe('client analytics', () => {
+  const send = vi.fn<typeof fetch>(async () => new Response('{}', { status: 202 }));
+  const sent = () => send.mock.calls.map((c) => JSON.parse(String(c[1]?.body)));
+
+  /** Loads the modules afresh, like reloading the page. */
+  const load = async () => {
+    vi.resetModules();
+    return {
+      ...(await import('@/lib/client/analytics')),
+      ...(await import('@/lib/client/storage')),
+    };
+  };
+  const visit = (search = '', localStorage = fakeStorage()) =>
+    vi.stubGlobal('window', { localStorage, location: { search } });
+
+  beforeEach(() => {
+    send.mockClear();
+    vi.stubGlobal('fetch', send);
+    vi.stubGlobal('navigator', {});
+    visit();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('counts a new player who came from a shared result', async () => {
+    visit('?utm_source=share');
+    (await load()).trackStarted(DATE, true);
+    expect(sent()).toEqual([
+      { event: 'day_started', date: DATE, newPlayer: true, fromShare: true },
+    ]);
+    expect(send.mock.calls[0]?.[0]).toBe('/api/event');
+    expect(send.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', keepalive: true });
+  });
+
+  it('says when a returning player first finished exactly 7 days ago', async () => {
+    const a = await load();
+    a.saveFirstFinish('2026-12-29');
+    a.trackStarted(DATE, false);
+    expect(sent()).toEqual([
+      { event: 'day_started', date: DATE, newPlayer: false, fromShare: false, daysSinceFirst: 7 },
+    ]);
+  });
+
+  it('leaves the day count out on other days, so visits do not stand out', async () => {
+    const a = await load();
+    a.saveFirstFinish('2026-12-30');
+    a.trackStarted(DATE, false);
+    expect(sent()).toEqual([
+      { event: 'day_started', date: DATE, newPlayer: false, fromShare: false },
+    ]);
+  });
+
+  it("still counts today once after yesterday's tab sends something", async () => {
+    (await load()).trackStarted('2027-01-06', false);
+    (await load()).trackShared(DATE);
+    (await load()).trackStarted('2027-01-06', false);
+    expect(sent().map((e) => e.event)).toEqual(['day_started', 'result_shared']);
+  });
+
+  it('sends each event once a day, even after a reload', async () => {
+    const a = await load();
+    a.trackShared(DATE);
+    a.trackShared(DATE);
+    (await load()).trackShared(DATE);
+    expect(send).toHaveBeenCalledTimes(1);
+    a.trackShared('2027-01-06');
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts every round once, and the finished day', async () => {
+    const a = await load();
+    a.saveFirstFinish(DATE);
+    let state = newGame(DATE, 8);
+    a.trackAnswered(state, 0);
+    expect(send).not.toHaveBeenCalled();
+    for (let n = 0; n < 5; n++) {
+      state = answer(state, n, n === 2);
+      a.trackAnswered(state, n);
+      a.trackAnswered(state, n);
+    }
+    a.trackFinished(state);
+    expect(sent().map((e) => [e.event, e.round, e.correct, e.seconds])).toEqual([
+      ['round_answered', 1, true, 9],
+      ['round_answered', 2, true, 9],
+      ['round_answered', 3, false, 9],
+      ['round_answered', 4, true, 9],
+      ['round_answered', 5, true, 9],
+      ['day_finished', undefined, undefined, 45],
+    ]);
+    expect(sent().at(-1)).toEqual({
+      event: 'day_finished',
+      date: DATE,
+      score: 4,
+      seconds: 45,
+      firstFinish: true,
+    });
+  });
+
+  it("says a later finish isn't the first, without saying how long it has been", async () => {
+    const a = await load();
+    a.saveFirstFinish('2027-01-04');
+    a.trackFinished(newGame(DATE, 8));
+    expect(sent()).toEqual([
+      { event: 'day_finished', date: DATE, score: 0, seconds: 0, firstFinish: false },
+    ]);
+  });
+
+  it.each([{ globalPrivacyControl: true }, { doNotTrack: '1' }])(
+    'sends nothing when the browser asks not to be tracked (%j)',
+    async (nav) => {
+      vi.stubGlobal('navigator', nav);
+      const a = await load();
+      a.trackStarted(DATE, true);
+      a.trackSourceOpened(DATE);
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never breaks the game when storage is blocked or the network is down', async () => {
+    visit('', fakeStorage(true));
+    send.mockRejectedValueOnce(new TypeError('offline'));
+    const a = await load();
+    expect(() => a.trackSourceOpened(DATE)).not.toThrow();
+    a.trackSourceOpened(DATE);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});

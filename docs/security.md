@@ -10,6 +10,7 @@ What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
 | Tavily key (`SEARCH_API_KEY`)                  | `fibble-content` Actions secret, local `.env.local` | Spend on our account                                   |
 | Database: reader (`DATABASE_URL`)              | Vercel env var (Production), 1Password              | Read published days: at most 4 ahead; add junk reports |
 | Database: publisher (`DATABASE_URL_PUBLISHER`) | `fibble-content` Actions secret, 1Password          | Insert and update days; never delete                   |
+| PostHog project key (`POSTHOG_KEY`)            | Vercel env var (Production)                         | Junk events; it can't read anything                    |
 | Future puzzles and answers                     | Private `fibble-content` repo, then the database    | The game is spoiled                                    |
 
 ## Keeping keys out of the code
@@ -64,6 +65,8 @@ The API is public by design: players' browsers call it. What protects it:
   key of every response.
 - Problem reports take fixed reasons only, store nothing about the player, and must be JSON, so
   other sites can't post them with a form.
+- Game events (`/api/event`, ADR 0016) carry no player ID. They're sent on to PostHog without the
+  player's IP address or user agent, and the browser never contacts PostHog. They must be JSON too.
 - Request bodies over 1 KB get a 413 before they're parsed. Every API response is
   `Cache-Control: no-store` and `X-Robots-Tag: noindex`.
 - Security headers on every page: no framing, no MIME sniffing, strict referrers, HSTS, and

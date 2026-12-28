@@ -50,9 +50,14 @@ export function isDateArchived(date: string, now: Date): boolean {
  */
 export const LAUNCH_DATE = '2026-12-29';
 
+/** Whole days from one date to another; negative if `to` is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((utcMidnight(to) - utcMidnight(from)) / DAY_MS);
+}
+
 /** Puzzle number: launch day is Fibble #1. Throws for dates before launch. */
 export function puzzleNumber(date: string, launchDate: string): number {
-  const days = Math.round((utcMidnight(date) - utcMidnight(launchDate)) / DAY_MS);
+  const days = daysBetween(launchDate, date);
   if (days < 0) throw new RangeError(`${date} is before launch date ${launchDate}`);
   return days + 1;
 }

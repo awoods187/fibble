@@ -175,6 +175,54 @@ export const ReportRequestSchema = z.strictObject({
   fingerprint: FingerprintSchema.optional(),
 });
 
+/* ---------- Analytics ---------- */
+
+/** Longest time an event reports: past an hour, the tab was just left open. */
+export const MAX_EVENT_SECONDS = 3600;
+const EventSecondsSchema = z.int().min(0).max(MAX_EVENT_SECONDS);
+/** The return visits the PRD measures, in days after a player's first finished day. */
+export const RETENTION_DAYS = [1, 7, 30] as const;
+export type RetentionDay = (typeof RETENTION_DAYS)[number];
+
+/**
+ * POST /api/event: what the game counts (PRD F13, ADR 0016). Strict, so nothing about the
+ * player, such as an ID, can be added by accident.
+ */
+export const GameEventSchema = z.discriminatedUnion('event', [
+  z.strictObject({
+    event: z.literal('day_started'),
+    date: PuzzleDateSchema,
+    /** This browser's first visit. */
+    newPlayer: z.boolean(),
+    /** Opened from a link in someone's shared result. */
+    fromShare: z.boolean(),
+    /**
+     * Sent only on the days retention needs. The exact number every day would point back to one
+     * first day, and so to one player while there are few.
+     */
+    daysSinceFirst: z.literal(RETENTION_DAYS).optional(),
+  }),
+  z.strictObject({
+    event: z.literal('round_answered'),
+    date: PuzzleDateSchema,
+    /** 1-based round number. */
+    round: z.int().min(1).max(ROUNDS_PER_PUZZLE),
+    correct: z.boolean(),
+    seconds: EventSecondsSchema.optional(),
+  }),
+  z.strictObject({
+    event: z.literal('day_finished'),
+    date: PuzzleDateSchema,
+    score: z.int().min(0).max(ROUNDS_PER_PUZZLE),
+    seconds: EventSecondsSchema,
+    /** This browser's first finished day. */
+    firstFinish: z.boolean(),
+  }),
+  z.strictObject({ event: z.literal('result_shared'), date: PuzzleDateSchema }),
+  z.strictObject({ event: z.literal('source_opened'), date: PuzzleDateSchema }),
+]);
+
+export type GameEvent = z.infer<typeof GameEventSchema>;
 export type PuzzleDate = z.infer<typeof PuzzleDateSchema>;
 export type Source = z.infer<typeof SourceSchema>;
 export type Statement = z.infer<typeof StatementSchema>;

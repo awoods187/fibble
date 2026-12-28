@@ -25,6 +25,7 @@ import {
 } from '@fibble/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RoundProgress } from '@/components/RoundProgress';
+import { trackAnswered, trackFinished, trackStarted } from '@/lib/client/analytics';
 import { fetchPuzzle, RoundReplacedError, submitAnswer } from '@/lib/client/api';
 import { buzz } from '@/lib/client/haptics';
 import {
@@ -32,6 +33,7 @@ import {
   loadGame,
   loadStats,
   markHowToSeen,
+  saveFirstFinish,
   saveGame,
   saveStats,
 } from '@/lib/client/storage';
@@ -89,12 +91,16 @@ export function Game({ initialPuzzle }: Props) {
         const result = await submitAnswer(state.date, roundIdx + 1, choice, seen);
         const next = applyResult(state, roundIdx, result);
         update(next);
+        trackAnswered(next, roundIdx);
         if (!result.correct) buzz('wrong');
         if (isFinished(next)) {
           if (score(next) === ROUNDS_PER_PUZZLE) buzz('perfect');
-          const s = recordCompletion(loadStats(), next.date, score(next));
+          const before = loadStats();
+          if (before.played === 0) saveFirstFinish(next.date);
+          const s = recordCompletion(before, next.date, score(next));
           saveStats(s);
           setStats(s);
+          trackFinished(next);
         }
       } catch (e) {
         if (e instanceof RoundReplacedError) {
@@ -143,6 +149,7 @@ export function Game({ initialPuzzle }: Props) {
       setStats(loadStats());
       update(state);
       setScreen(first ? 'splash' : 'play');
+      if (!first) trackStarted(p.date, false);
       // A resumed round may be locked with no answer back yet: ask again.
       const r = state.rounds[state.current];
       if (r?.choice !== undefined && !r.result) void send(state, state.current);
@@ -207,6 +214,7 @@ export function Game({ initialPuzzle }: Props) {
           markHowToSeen();
           update(begin(game, puzzle));
           setScreen('play');
+          trackStarted(puzzle.date, true);
         }}
       />
     );
