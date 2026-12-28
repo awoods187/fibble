@@ -4,8 +4,8 @@
 truths come from Wikipedia and the lie is written by an LLM, then checked by a second model
 and a human before it ships.
 
-> **Status: pre-alpha.** The monorepo, puzzle schema, sample content and a static first round
-> are in place. Swipe play, reveals, the database and the real content pipeline are not built yet.
+> **Status: live in private launch.** Fibble #1 is the puzzle for 2026-12-29. Play today's at
+> [fibble-amber.vercel.app](https://fibble-amber.vercel.app).
 
 <!-- Demo GIF goes here: a 5-second swipe through one round and the reveal. -->
 
@@ -21,7 +21,7 @@ returns a date that hasn't started yet anywhere on Earth.
 flowchart LR
   subgraph private["Private repo: fibble-content (offline, weekly)"]
     direction LR
-    P["Pipeline<br/>harvest → reword → generate lies →<br/>verify → assemble → dedupe"]
+    P["Pipeline<br/>harvest → reword → generate lies →<br/>verify → assemble"]
     R["Human review"]
     B[("Bank<br/>one JSON file per day")]
     P --> R --> B
@@ -37,10 +37,15 @@ flowchart LR
   end
 
   B -->|"nightly publish job"| DB
+  B -.->|"kill switch: swap a live round"| DB
 ```
 
 Answers never reach the client before the player picks a card: the puzzle endpoint
 returns only statement text, and the answer endpoint reveals one round at a time.
+
+**When a round is wrong:** every revealed card has a "Report a problem" button. If a report is
+confirmed, `pnpm kill-switch` swaps the live round for an approved spare
+([ADR 0015](docs/adr/0015-kill-switch.md)).
 
 ## How the lies are made
 
@@ -58,8 +63,9 @@ prompt version and reviewer.
    Wikipedia and web evidence. Only lies the evidence contradicts or doesn't mention pass.
 5. **Assemble** rounds and run a style spotter (Claude Haiku) that guesses the lie 10 times;
    lies it finds more than 70% of the time get regenerated.
-6. **Deduplicate** against the whole bank by embedding similarity and article reuse.
-7. **Human review**: every round is approved, edited or rejected by a person.
+6. **Human review**: a person approves or rejects every round, or picks a different lie for it.
+7. **Deduplicate** while building days: no article is used twice, and no statement may share most
+   of its words with one already in the bank.
 
 See the [example lie-generation prompt](packages/pipeline/prompts/example-v1/generate-lies.md)
 and the [eval format](packages/pipeline/evals/README.md). Production prompts live in the
@@ -98,6 +104,8 @@ pnpm dev                # http://localhost:3000 shows a sample round
 | `pnpm assemble`         | Stage 5: build rounds with the style-spotter test (**paid**)             |
 | `pnpm review`           | Stage 7: offline review page, then apply the decisions                   |
 | `pnpm build-days`       | Turn approved rounds into bank days                                      |
+| `pnpm spares`           | Set approved rounds aside for the kill switch                            |
+| `pnpm kill-switch`      | Replace a live round with a spare; dry run by default                    |
 | `pnpm rating`           | Offline human rating page, and a human-vs-model report                   |
 | `pnpm publish-days`     | Publish today through today + 3 to Postgres ([hosting](docs/hosting.md)) |
 | `pnpm db:check`         | Check a database role's connection and privileges                        |
@@ -118,10 +126,12 @@ APIs, politely, and caches every response in `.cache/wikipedia/`.
 ## Repo layout
 
 ```
-apps/web/              Next.js game and API routes (PWA later)
+apps/web/              Next.js game (an installable PWA) and API routes
 packages/shared/       Puzzle types, Zod schemas and pure game logic
+packages/db/           Neon Postgres store, migrations and role checks
 packages/pipeline/     Content pipeline stages, prompts and evals
-tools/review/          Local review UI (placeholder)
+tools/icons/           Renders the app icons
+tools/review/          Placeholder; the review page lives in packages/pipeline
 tools/security/        Secret scanner and repo guard tests
 content-example/       3 sample days
 docs/                  Architecture, ADRs, AI-development log

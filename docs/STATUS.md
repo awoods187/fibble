@@ -3,22 +3,22 @@
 The single place to see where Fibble is. **Update it in every PR that changes the picture.**
 Numbers only: real truths, lies and rounds stay in the private `fibble-content` repo.
 
-_Last updated: 2026-12-28 (launch date moved to 2026-12-29; analytics added; other sections not yet refreshed)._
+_Last updated: 2026-12-28._
 
 ## Where we are
 
-**Phase:** private launch, **2026-12-29 = Fibble #1**. The pipeline runs from Wikipedia to bank
-days (stages 1–5, review, day assembly).
-The game plays a full day by swipe, tap, keys or list view, with motion and haptics, and installs as an app (G1–G3). Hosting is built but waiting on Vercel.
-Next: and the first real days (a paid batch plus Andy's review).
+**Phase:** private launch. **Fibble #1 is 2026-12-29,** live at https://fibble-amber.vercel.app.
+
+**Most urgent:** the bank ends on 2027-01-01, so batch 2 has to be reviewed and merged by then.
 
 | Area               | State                                                                                                                                                                                                                                                              |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Repos              | `fibble` (public, `main` protected, CI required) · `fibble-content` (private, honor-system merges on GitHub Free)                                                                                                                                                  |
 | Security           | Keyless Claude auth; secret scanning (GitHub on public, `check:secrets` + pre-commit hook on private); SHA-pinned actions; security headers; banned-topic filter ([security.md](security.md))                                                                      |
 | Web app            | Full day by swipe, tap, keys or list view; flip reveal; results; share; streaks; haptics. Installable PWA with an offline page, About page with attribution, nonce-based CSP. Problem reports; anonymous PostHog counts, off until `POSTHOG_KEY` is set (ADR 0016) |
-| Content in `bank/` | **None yet.** No day has been assembled or reviewed                                                                                                                                                                                                                |
-| Hosting            | Neon ready (roles checked); app reads it when `DATABASE_URL` is set (ADR 0012). **Vercel blocked:** the account email needs Vercel support                                                                                                                         |
+| Content in `bank/` | 4 days, 2026-12-29 to 2027-01-01 (batch 1). `spares/` is empty, so the kill switch has nothing to swap in yet                                                                                                                                                      |
+| Hosting            | Live on Vercel, reading published days from Neon as `fibble_reader` (ADR 0012)                                                                                                                                                                                     |
+| Publishing         | Nightly job in `fibble-content` publishes today through today + 3, and fails when fewer than 3 days are left in the bank. Its first real run is due the night of 2026-12-28                                                                                        |
 
 ## Pipeline
 
@@ -39,40 +39,46 @@ Next: and the first real days (a paid batch plus Andy's review).
 
 ## Measurements so far
 
-| Measure                                   | Latest                                                   | Target                    |
-| ----------------------------------------- | -------------------------------------------------------- | ------------------------- |
-| False-lie rate (golden set, 22 truths)    | **0%**                                                   | 0%                        |
-| Rounds with a usable lie (gate 2)         | 3 / 3                                                    | all                       |
-| Lies passing the believability floor (3+) | 64% (was 30%)                                            | —                         |
-| Model vs human believability              | within 0.1 points                                        | —                         |
-| Cost per round (truths + lies + verify)   | about $0.15                                              | under $0.50               |
-| Truth yield (candidates → accepted)       | **9%** (13 / 150)                                        | higher; see open problems |
-| Fun ranker vs human                       | 3 of its 5 "great" rated great; missed 2 of 5 favourites | —                         |
-| Claude spend to date                      | about $4                                                 | —                         |
+From batch 1 (2026-12-28) unless noted.
+
+| Measure                                            | Latest                                                                     | Target      |
+| -------------------------------------------------- | -------------------------------------------------------------------------- | ----------- |
+| False-lie rate (golden set of 22 truths, November) | **0%**                                                                     | 0%          |
+| Truth yield (candidates → accepted)                | **41%** (226 / 550; was 9%)                                                | —           |
+| Candidates stopped by the content filter           | 184 / 550                                                                  | —           |
+| Rounds with a usable lie (gate 2)                  | 38 / 40                                                                    | all         |
+| Lies passing the believability floor (3+)          | 64% (125 / 195)                                                            | —           |
+| Rounds assembled → approved                        | 30 → **25** (5 rejected)                                                   | —           |
+| Days built from 80 selected truths                 | 4                                                                          | —           |
+| Cost per round (truths + lies + verify)            | about $0.15                                                                | under $0.50 |
+| Claude spend on batch 1                            | $7 to $10: $6.65 is logged, one verification pass and a crashed run aren't | $15 cap     |
 
 ## Open problems
 
-1. **Category coverage:** addressed by the Unusual-articles source; not yet measured at scale.
-2. **Truth yield was 9%:** the surprise gate is now 3+; to be measured in the next batch.
-3. **Predicted difficulty is a placeholder.** The Haiku spotter is noisy, so real fool rates
-   must replace it.
-4. **Vercel is blocked** on an account email change (support ticket open).
+1. **Content runs out after 2027-01-01.** The PRD wants 28 days ahead.
+2. **No spares.** A confirmed report can't be fixed by a swap until some are set aside.
+3. **Science limits each batch.** Only 4 Science rounds were approved, which capped batch 1 at 4
+   days. Geography also had 4.
+4. **Batch 1 wasn't fun enough.** 44 of the 80 selected truths were ranked only "fine". Batch 2 uses
+   "great" truths and new prompts.
+5. **The content filter may be too strict** (184 of 550 candidates).
+6. **Predicted difficulty is a placeholder.** Real fool rates must replace it.
+7. **Nothing announces a new problem report.** They have to be checked in Neon
+   ([hosting.md](hosting.md)).
+8. **No decision on corrections:** a player marked wrong by a faulty round doesn't get the point.
 
-## Roadmap to a prototype
+## Next
 
-1. **Content** _(code done)_: a paid batch of about 35 rounds (7 per category, capped at $15),
-   Andy reviews them, then `build-days` writes about 7 days to `bank/`.
-2. **Hosting** _(built)_: finish the Vercel setup once support replies, then the smoke test.
-3. **Game:** done for the prototype (G1 play loop, G2 swipes and motion, G3 PWA and About).
-   Report-a-problem (ADR 0014) and analytics (ADR 0016) are built. Global stats are not.
+1. **Batch 2:** more Science and Geography, plus enough extra rounds for spares.
+2. **Confirm the first nightly publish** added 2027-01-01.
+3. **Test on production:** send one problem report, and do a kill switch dry run.
+4. **Global stats** (PRD F20) once there are players.
 
 ## Waiting on Andy
 
-- Analytics: create the PostHog project and set `POSTHOG_KEY` in Vercel (docs/hosting.md § Analytics).
-- Domain: `fibble.app` doesn't serve the game. Shared results now link to whichever site they came
+- Analytics: create the PostHog project and set `POSTHOG_KEY` in Vercel (hosting.md § Analytics).
+- Domain: `fibble.app` doesn't serve the game. Shared results link to whichever site they came
   from, so pick a domain before sharing widely.
-- Run `packages/db/migrations/0002_reports.sql` in Neon before deploying problem reports.
-- Approve the content batch budget ($15 cap), then review about 40 rounds on the review page.
-- Vercel support: change the account email, then import the project (docs/hosting.md § 3).
-- Rate `fibble-content/out/rate-v4.html` (optional now that the review page exists).
+- Rate limit: check that Vercel's firewall rule on `/api/` is on (hosting.md § 3).
+- Review batch 2 when it's ready.
 - Trademark search for "Fibble" (PRD risk, still open).

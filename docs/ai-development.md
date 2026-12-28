@@ -563,3 +563,12 @@ linked to `fibble.app`, which doesn't serve the game.
 A code review of the PR then found two mistakes the tests had missed. A tab left open from
 yesterday made today count twice, and sending the exact days since the first finish on every event
 let one player's history be followed while there are few players. Both are fixed, with tests.
+
+### Follow-up: reviewing the kill switch
+
+Three review passes over the kill switch found 20 faults that its own tests had missed, one of them
+older than the feature. The worst: a round removed for being wrong could be built into a later day,
+because nothing remembered it. Others let an unrelated problem stop an emergency swap, or lost the
+record of a swap that was cut off. The second pass led to a redesign: the record is now written
+first, and repeating a command finishes an interrupted swap. The third pass found faults in that
+redesign. Fixes came with tests.
