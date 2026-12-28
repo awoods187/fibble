@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { ReportReasonSchema } from '@fibble/shared';
 import { describe, expect, it } from 'vitest';
 import { checkRole, problems, type RoleReport } from './check';
-import { MissingSecretError, readSecret } from './connect';
+import { connect, MissingSecretError, readSecret } from './connect';
 import { ReportStore } from './reports';
 import { PuzzleStore, type Row, type Sql } from './store';
 
@@ -104,6 +104,26 @@ describe('ReportStore', () => {
     expect(list?.split(',').map((s) => s.trim().replaceAll("'", ''))).toEqual(
       ReportReasonSchema.options,
     );
+  });
+});
+
+describe('connect', () => {
+  it.each(['nonsense hunter2', 'postgresql://u:hunter2@', 'postgresql://u:hunt/er2@h:x/db'])(
+    'never repeats a malformed connection string (%#)',
+    (url) => {
+      let message = '';
+      try {
+        connect(url);
+      } catch (e) {
+        message = String(e);
+      }
+      expect(message).toMatch(/not a valid postgresql/);
+      expect(message).not.toMatch(/hunt/);
+    },
+  );
+
+  it('accepts a normal one', () => {
+    expect(connect('postgresql://u:password@h/db?sslmode=require')).toBeTypeOf('function');
   });
 });
 

@@ -8,8 +8,9 @@ import {
   PuzzleSchema,
   type Round,
 } from '@fibble/shared';
-import { tooSimilar } from '../days/build';
-import { checkDay } from '../publish/plan';
+import { describeSensitive, findSensitive } from '../content/sensitive';
+import { repeats } from '../days/build';
+import { roundTexts } from '../publish/plan';
 import type { ApprovedRound } from '../review/schemas';
 
 /**
@@ -17,17 +18,26 @@ import type { ApprovedRound } from '../review/schemas';
  * live round, and what the day looks like afterwards. run.ts carries a swap out.
  */
 
-/** Why a spare can't be used next to these days, or undefined if it can. */
-export function spareProblem(spare: ApprovedRound, days: Puzzle[]): string | undefined {
-  for (const day of days) {
-    for (const s of day.rounds.flatMap((r) => r.statements)) {
-      if (s.source && spare.sourceTitles.includes(s.source.title)) {
-        return `uses an article already in ${day.date}`;
-      }
-      if (spare.round.statements.some((x) => tooSimilar(x.text, s.text))) {
-        return `a statement is too similar to one in ${day.date}`;
-      }
-    }
+/** Rounds a spare must not repeat, and where they are, for messages. */
+export interface InUse {
+  where: string;
+  rounds: Round[];
+}
+
+/** Everything a spare is compared with: the bank's days, and rounds pulled from live days. */
+export const inUse = (bank: Puzzle[], removed: Round[]): InUse[] => [
+  ...bank.map((p) => ({ where: p.date, rounds: p.rounds })),
+  ...(removed.length ? [{ where: 'a round the kill switch removed', rounds: removed }] : []),
+];
+
+/** Why a spare can't be used, or undefined if it can. */
+export function spareProblem(spare: ApprovedRound, used: InUse[]): string | undefined {
+  const sensitive = findSensitive(...roundTexts(spare.round));
+  if (sensitive.length) return `can't be used: ${describeSensitive(sensitive)}`;
+  for (const { where, rounds } of used) {
+    const clash = repeats(spare, rounds);
+    if (clash === 'article') return `uses an article already in ${where}`;
+    if (clash === 'statement') return `has a statement too similar to one in ${where}`;
   }
   return undefined;
 }
@@ -40,13 +50,22 @@ export interface SwapInput {
   stored: unknown;
   spares: ApprovedRound[];
   bank: Puzzle[];
+  /** Rounds pulled from live days before. */
+  removed: Round[];
   /** The spare to use; without it, the first usable one is proposed. */
   spareId?: string;
   now: Date;
 }
 
 export type SwapPlan =
-  | { ok: true; before: Round; spare: ApprovedRound; puzzle: Puzzle; otherSpares: number }
+  | {
+      ok: true;
+      before: Round;
+      spare: ApprovedRound;
+      puzzle: Puzzle;
+      otherSpares: number;
+      notices: string[];
+    }
   | { ok: false; reason: string };
 
 export function planSwap(input: SwapInput): SwapPlan {
@@ -60,14 +79,13 @@ export function planSwap(input: SwapInput): SwapPlan {
   if (input.stored === undefined) return no(`${date} isn't in the database`);
   const live = PuzzleSchema.safeParse(input.stored);
   if (!live.success) return no(`the stored puzzle for ${date} fails the schema`);
+  if (live.data.date !== date) return no(`the stored puzzle for ${date} says ${live.data.date}`);
   const before = live.data.rounds[input.round - 1];
   if (!before) return no(`there is no round ${input.round}`);
 
   const inCategory = input.spares.filter((s) => s.round.category === before.category);
-  const checked = inCategory.map((s) => ({
-    spare: s,
-    problem: spareProblem(s, [live.data, ...input.bank]),
-  }));
+  const used = inUse([live.data, ...input.bank], input.removed);
+  const checked = inCategory.map((s) => ({ spare: s, problem: spareProblem(s, used) }));
   const usable = checked.filter((c) => !c.problem);
   let spare = usable[0]?.spare;
   if (input.spareId) {
@@ -77,42 +95,66 @@ export function planSwap(input: SwapInput): SwapPlan {
     spare = named.spare;
   }
   if (!spare) {
-    return no(`no usable ${before.category} spare (${inCategory.length} in spares/)`);
+    const why = checked.map((c) => `; ${c.spare.roundId} ${c.problem}`).join('');
+    return no(`no usable ${before.category} spare (${inCategory.length} in spares/)${why}`);
   }
 
   const replacement = spare.round;
-  const puzzle = {
+  const after = PuzzleSchema.safeParse({
     ...live.data,
     rounds: live.data.rounds.map((r, i) => (i === input.round - 1 ? replacement : r)),
+  });
+  if (!after.success) return no('the new day fails the puzzle schema');
+  // The other rounds are live already. If the filter now flags one, say so, but never let it stop
+  // this swap: two flagged rounds would otherwise block each other.
+  const notices = live.data.rounds.flatMap((r, i) => {
+    const hits = i === input.round - 1 ? [] : findSensitive(...roundTexts(r));
+    return hits.length
+      ? [`round ${i + 1} of this day may need replacing too: ${describeSensitive(hits)}`]
+      : [];
+  });
+  return {
+    ok: true,
+    before,
+    spare,
+    puzzle: after.data,
+    otherSpares: usable.length - 1,
+    notices,
   };
-  const check = checkDay(date, puzzle, live.data.sample ?? false);
-  if (!check.ok) return no(`the new day ${check.reason}`);
-  return { ok: true, before, spare, puzzle: check.puzzle, otherSpares: usable.length - 1 };
 }
 
-/** How many spares each category has that could be used today. */
-export function countSpares(spares: ApprovedRound[], bank: Puzzle[]): Map<Category, number> {
-  const usable = spares.filter((s) => !spareProblem(s, bank));
+/**
+ * How many spares each category has that could be used today. Spares that repeat each other
+ * count once, because using one rules out the other.
+ */
+export function countSpares(spares: ApprovedRound[], used: InUse[]): Map<Category, number> {
+  const usable: ApprovedRound[] = [];
+  for (const s of spares) {
+    if (!spareProblem(s, [...used, spareUse(usable)])) usable.push(s);
+  }
   return new Map(
     CATEGORIES.map((c) => [c.name, usable.filter((s) => s.round.category === c.name).length]),
   );
 }
 
+const spareUse = (spares: ApprovedRound[]): InUse => ({
+  where: 'another spare',
+  rounds: spares.map((s) => s.round),
+});
+
 /** Approved rounds to set aside so every category has `perCategory` usable spares. */
 export function pickSpares(
   approved: ApprovedRound[],
   existing: ApprovedRound[],
-  bank: Puzzle[],
+  used: InUse[],
   perCategory: number,
 ): ApprovedRound[] {
-  const have = countSpares(existing, bank);
-  const taken = new Set(existing.map((s) => s.roundId));
+  const have = countSpares(existing, used);
   const picks: ApprovedRound[] = [];
   for (const r of approved) {
     const n = have.get(r.round.category) ?? 0;
-    if (n >= perCategory || taken.has(r.roundId) || spareProblem(r, bank)) continue;
+    if (n >= perCategory || spareProblem(r, [...used, spareUse([...existing, ...picks])])) continue;
     picks.push(r);
-    taken.add(r.roundId);
     have.set(r.round.category, n + 1);
   }
   return picks;

@@ -38,6 +38,8 @@ export interface BuildInput {
    * round that repeats their articles or statements, which would make the spare unusable.
    */
   spares?: ApprovedRound[];
+  /** Rounds the kill switch pulled from a live day: never used again, nor anything repeating them. */
+  removed?: Round[];
   /** Fibble #1's date (default LAUNCH_DATE). No day before it is built. */
   launchDate?: string;
   /** First date to fill (default: the day after the last bank day, or today, never before launch). */
@@ -73,6 +75,15 @@ export function moveLie(round: Round, index: LieIndex): Round {
 
 /** Whether two statements are near-duplicates (most of the shorter one's words in the other). */
 export const tooSimilar = (a: string, b: string) => overlap(a, b) > DUPLICATE_OVERLAP;
+
+/** Whether an approved round repeats any of these rounds' articles or statements. */
+export function repeats(r: ApprovedRound, rounds: Round[]): 'article' | 'statement' | undefined {
+  const statements = rounds.flatMap((x) => x.statements);
+  if (statements.some((s) => s.source && r.sourceTitles.includes(s.source.title))) return 'article';
+  return statements.some((s) => r.round.statements.some((x) => tooSimilar(x.text, s.text)))
+    ? 'statement'
+    : undefined;
+}
 
 /** Positions 0, 1, 2 used equally often across n rounds, in a seeded order. */
 export function balancedLieIndexes(n: number, seed: string): LieIndex[] {
@@ -114,14 +125,11 @@ export function buildDays(input: BuildInput): BuildResult {
   const queues = new Map<Category, ApprovedRound[]>(CATEGORIES.map((c) => [c.name, []]));
   const leftover: BuildResult['leftover'] = [];
   const spares = input.spares ?? [];
-  const spareProblem = (r: ApprovedRound): string | undefined => {
+  const reservedReason = (r: ApprovedRound): string | undefined => {
     if (spares.some((s) => s.roundId === r.roundId)) return 'set aside as a spare';
-    const clash = spares.some(
-      (s) =>
-        s.sourceTitles.some((t) => r.sourceTitles.includes(t)) ||
-        s.round.statements.some((a) => r.round.statements.some((b) => tooSimilar(a.text, b.text))),
-    );
-    return clash ? 'repeats a spare' : undefined;
+    if (repeats(r, input.removed ?? [])) return 'repeats a round the kill switch removed';
+    const spareRounds = spares.map((s) => s.round);
+    return repeats(r, spareRounds) ? 'repeats a spare' : undefined;
   };
   for (const r of input.approved) {
     if (r.sourceTitles.some((t) => used.has(t))) {
@@ -140,7 +148,7 @@ export function buildDays(input: BuildInput): BuildResult {
       });
       continue;
     }
-    const reserved = spareProblem(r);
+    const reserved = reservedReason(r);
     if (reserved) {
       leftover.push({ roundId: r.roundId, category: r.round.category, reason: reserved });
       continue;

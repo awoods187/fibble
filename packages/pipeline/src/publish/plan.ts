@@ -1,4 +1,4 @@
-import { isDateReleased, type Puzzle, PuzzleSchema } from '@fibble/shared';
+import { isDateReleased, type Puzzle, PuzzleSchema, type Round } from '@fibble/shared';
 import { describeSensitive, findSensitive } from '../content/sensitive';
 
 /**
@@ -46,12 +46,17 @@ export function canonical(value: unknown): string {
   );
 }
 
-/** Every player-visible text in a puzzle, for the content filter. */
-export function puzzleTexts(p: Puzzle): string[] {
-  return p.rounds.flatMap((r) => [
+/** Every player-visible text in a round, for the content filter. */
+export function roundTexts(r: Round): string[] {
+  return [
     r.lieNote,
     ...r.statements.flatMap((s) => [s.text, ...(s.expansion ? [s.expansion] : [])]),
-  ]);
+  ];
+}
+
+/** Every player-visible text in a puzzle, for the content filter. */
+export function puzzleTexts(p: Puzzle): string[] {
+  return p.rounds.flatMap(roundTexts);
 }
 
 /** The checks every published day must pass: schema, date, no samples, no banned topics. */

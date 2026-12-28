@@ -5,15 +5,16 @@
  *   pnpm spares --approved out/approved.jsonl --dry-run     # what would be set aside
  *   pnpm spares --approved out/approved.jsonl               # top up to 2 per category
  *
- * Options: --per-category (default 2), --bank, --spares (default: bank, spares).
+ * Options: --per-category (default 2), --bank, --spares, --log (default: bank, spares,
+ * review-log). The log lists the rounds the kill switch removed, which are never set aside.
  * Run it before build-days if you want to keep spares back from a small batch.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { readBank, readSpares } from '../src/kill-switch/run';
-import { countSpares, pickSpares, spareFileName } from '../src/kill-switch/swap';
+import { readBank, readRemovedRounds, readSpares } from '../src/kill-switch/run';
+import { countSpares, inUse, pickSpares, spareFileName } from '../src/kill-switch/swap';
 import { ApprovedRoundSchema } from '../src/review/schemas';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -22,13 +23,17 @@ const { values } = parseArgs({
     approved: { type: 'string' },
     bank: { type: 'string', default: 'bank' },
     spares: { type: 'string', default: 'spares' },
+    log: { type: 'string', default: 'review-log' },
     'per-category': { type: 'string', default: '2' },
     'dry-run': { type: 'boolean', default: false },
   },
 });
 const perCategory = z.coerce.number().int().min(1).max(20).parse(values['per-category']);
 const sparesDir = resolve(base, values.spares);
-const bank = await readBank(resolve(base, values.bank));
+const used = inUse(
+  await readBank(resolve(base, values.bank)),
+  await readRemovedRounds(resolve(base, values.log)),
+);
 const spares = (await readSpares(sparesDir)).map((s) => s.spare);
 
 if (values.approved) {
@@ -36,7 +41,7 @@ if (values.approved) {
     .split('\n')
     .filter((l) => l.trim())
     .map((l) => ApprovedRoundSchema.parse(JSON.parse(l)));
-  const picks = pickSpares(approved, spares, bank, perCategory);
+  const picks = pickSpares(approved, spares, used, perCategory);
   if (!values['dry-run']) {
     await mkdir(sparesDir, { recursive: true });
     for (const p of picks) {
@@ -49,6 +54,6 @@ if (values.approved) {
     `${values['dry-run'] ? 'DRY RUN: would set' : '✓ Set'} aside ${picks.length} round(s)`,
   );
 }
-for (const [category, n] of countSpares(spares, bank)) {
+for (const [category, n] of countSpares(spares, used)) {
   console.log(`  ${n < perCategory ? '!' : '✓'} ${category}: ${n} usable`);
 }

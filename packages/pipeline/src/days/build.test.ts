@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CATEGORIES, PuzzleSchema, type Round } from '@fibble/shared';
 import { describe, expect, it } from 'vitest';
-import { countSpares } from '../kill-switch/swap';
+import { countSpares, inUse } from '../kill-switch/swap';
 import type { ApprovedRound } from '../review/schemas';
 import { balancedLieIndexes, buildDays, moveLie, nextDates } from './build';
 
@@ -70,6 +70,18 @@ const input = (over: Partial<Parameters<typeof buildDays>[0]> = {}) =>
   }) as Parameters<typeof buildDays>[0];
 
 describe('buildDays', () => {
+  it('never uses a round the kill switch removed', () => {
+    const { days, leftover } = buildDays(input({ removed: [approved(0, 2).round] }));
+    expect(days).toHaveLength(2);
+    expect(days.flatMap((d) => d.roundIds)).not.toContain('r-0-2');
+    expect(leftover).toContainEqual(
+      expect.objectContaining({
+        roundId: 'r-0-2',
+        reason: 'repeats a round the kill switch removed',
+      }),
+    );
+  });
+
   it('never builds a spare into a day, nor a round that would make a spare unusable', () => {
     const spares = CATEGORIES.map((_, c) => approved(0, c));
     const sameArticle = approved(1, 0);
@@ -87,7 +99,7 @@ describe('buildDays', () => {
     );
     // Every spare is still usable next to the days that were built.
     const bank = days.map((d) => d.puzzle);
-    expect([...countSpares(spares, bank).values()]).toEqual([1, 1, 1, 1, 1]);
+    expect([...countSpares(spares, inUse(bank, [])).values()]).toEqual([1, 1, 1, 1, 1]);
   });
 
   it('builds full days in the fixed category order, today first, numbered from launch', () => {

@@ -63,6 +63,13 @@ const show = (title: string, r: Round) => {
   );
 };
 
+/** Last words after a swap: what to commit, and anything left to fix. */
+function finish(warnings: string[]): never {
+  console.log('  Commit the changes in bank/, spares/ and review-log/.');
+  for (const w of warnings) console.error(`  ! Fix by hand: ${w}`);
+  process.exit(warnings.length ? 1 : 0);
+}
+
 const result = await runKillSwitch({
   store: new PuzzleStore(connect(readSecret('DATABASE_URL_PUBLISHER'))),
   bankDir: resolve(base, args.bank),
@@ -76,20 +83,32 @@ const result = await runKillSwitch({
   now: new Date(),
 });
 
+for (const n of result.notices) console.error(`! ${n}`);
 if (result.status === 'refused') {
   console.error(`✗ Nothing changed: ${result.reason}`);
   process.exit(1);
 }
+if (result.status === 'finished') {
+  show(`${args.date} round ${args.round}, live now:`, result.live);
+  console.log('\n✓ The swap was already live; its records are now finished.');
+  finish(result.warnings);
+}
 const { plan } = result;
 show(`${args.date} round ${args.round} (${plan.before.category}), live now:`, plan.before);
 show(`Spare ${plan.spare.roundId}, approved by ${plan.spare.reviewedBy}:`, plan.spare.round);
+if (result.status === 'unknown') {
+  console.error(`\n✗ The connection failed (${result.error}), so the swap may or may not be live.`);
+  console.error('  Run the same command again: it finishes the swap if it is live, or retries it.');
+  console.error(
+    `  Its record is saved in ${result.logFile}. Delete that if you give up on the swap.`,
+  );
+  process.exit(1);
+}
 if (result.status === 'planned') {
   console.log(`\nDRY RUN: nothing changed. ${plan.otherSpares} other usable spare(s).`);
   console.log(`To swap, run the same command with: --spare ${plan.spare.roundId} --apply`);
 } else {
   console.log(`\n✓ Swapped and live. ${plan.otherSpares} usable spare(s) left in this category.`);
   console.log(`  review log → ${result.logFile}`);
-  console.log('  Commit the changes in bank/, spares/ and review-log/.');
-  for (const w of result.warnings) console.error(`  ! Fix by hand: ${w}`);
-  if (result.warnings.length) process.exit(1);
+  finish(result.warnings);
 }
