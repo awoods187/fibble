@@ -206,6 +206,7 @@ describe('runKillSwitch', () => {
       reason: 'lie is true',
       apply: false,
       now: NOW,
+      wait: async () => {},
     };
   });
   afterEach(() => rm(dir, { recursive: true, force: true }));
@@ -242,6 +243,7 @@ describe('runKillSwitch', () => {
     expect(r).toMatchObject({ status: 'refused', reason: expect.stringMatching(/changed while/) });
     expect(await banked()).toEqual(live);
     expect(await readSpares(options.sparesDir)).toHaveLength(1);
+    expect(await readdir(options.logDir)).toEqual([]);
   });
 
   it('leaves a bank file that already differed alone, and says so', async () => {
@@ -293,28 +295,84 @@ describe('runKillSwitch', () => {
     expect(await readSpares(options.sparesDir)).toEqual([]);
   });
 
-  it('says nothing changed if the write failed, and "unknown" if it cannot tell', async () => {
-    const down = async () => {
-      throw new Error('network');
+  const swap = () => runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+  const logs = () => readdir(options.logDir);
+
+  it('says why when the database refuses the write, and leaves no record of a swap', async () => {
+    options.store.replaceDay = async () => {
+      throw Object.assign(new Error('permission denied at postgresql://u:password@h/db'), {
+        code: '42501',
+      });
     };
-    options.store.replaceDay = down;
-    const apply = { ...options, apply: true, spareId: 'sci' };
-    expect(await runKillSwitch(apply)).toMatchObject({
+    const r = await swap();
+    expect(r).toMatchObject({
       status: 'refused',
-      reason: expect.stringMatching(/try again/),
+      reason: 'the database refused the write: permission denied at <connection string>',
     });
-    let reads = 0;
-    const getDays = async () => (reads++ ? down() : new Map([[DATE, db]]));
-    const r = await runKillSwitch({ ...apply, store: { getDays, replaceDay: down } });
-    expect(r.status).toBe('unknown');
+    expect(await logs()).toEqual([]);
     expect(await banked()).toEqual(live);
+  });
+
+  it.each([undefined, '08006', 'EPIPE'])(
+    'never claims nothing changed when only the connection failed (code %s), and can be repeated',
+    async (code) => {
+      let late: unknown;
+      const working = options.store.replaceDay;
+      options.store.replaceDay = async (_d, _e, next) => {
+        late = next;
+        throw Object.assign(new Error('socket closed'), { code });
+      };
+      expect(await swap()).toMatchObject({ status: 'unknown', error: 'socket closed' });
+      expect(await logs()).toHaveLength(1);
+      expect(await banked()).toEqual(live);
+      expect(await readSpares(options.sparesDir)).toHaveLength(1);
+
+      // The write lands after all. A dry run says so, and the same command finishes the job.
+      options.store.replaceDay = working;
+      db = JSON.parse(JSON.stringify(late));
+      expect(await runKillSwitch(options)).toMatchObject({
+        status: 'refused',
+        reason: expect.stringMatching(/already live in this round.*--spare sci --apply/),
+      });
+      expect(await swap()).toMatchObject({ status: 'finished', warnings: [] });
+      expect(await banked()).toEqual(db);
+      expect(await readSpares(options.sparesDir)).toEqual([]);
+      expect(await readRemovedRounds(options.logDir)).toEqual([live.rounds[1]]);
+    },
+  );
+
+  it('retries an unknown swap that never landed', async () => {
+    const working = options.store.replaceDay;
+    options.store.replaceDay = async () => {
+      throw new Error('socket closed');
+    };
+    expect((await swap()).status).toBe('unknown');
+    options.store.replaceDay = working;
+    options.now = new Date(NOW.getTime() + 60_000);
+    expect(await swap()).toMatchObject({ status: 'swapped', warnings: [] });
+    expect(await banked()).toEqual(db);
+  });
+
+  it('changes nothing if the review log cannot be written', async () => {
+    await writeFile(join(dir, 'log'), 'a file where the folder should be');
+    expect(await swap()).toMatchObject({
+      status: 'refused',
+      reason: expect.stringMatching(/review log can't be written/),
+    });
+    expect(db).toBe(live);
     expect(await readSpares(options.sparesDir)).toHaveLength(1);
   });
 
-  it('keeps the spare if the review log could not be written', async () => {
-    await writeFile(join(dir, 'log'), 'a file where the folder should be');
-    const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
-    expect(r).toMatchObject({ status: 'swapped', warnings: [expect.stringMatching(/review log/)] });
-    expect(await readSpares(options.sparesDir)).toHaveLength(1);
+  it('refuses a bank folder with no puzzle days in it', async () => {
+    options.bankDir = options.sparesDir;
+    expect(await swap()).toMatchObject({
+      status: 'refused',
+      reason: expect.stringMatching(/no readable days/),
+    });
+    expect(db).toBe(live);
+  });
+
+  it('building and stocking up need the review log', async () => {
+    await expect(readRemovedRounds(join(dir, 'nowhere'))).rejects.toThrow(/Pass --log/);
   });
 });

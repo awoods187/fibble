@@ -13,7 +13,7 @@
  *               before the launch date: Fibble #1 is LAUNCH_DATE in @fibble/shared)
  *   --seed      lie-position shuffle seed (default: today's date)
  *   --log       review-log folder: records the day-to-round mapping, and lists the rounds the
- *               kill switch removed, which are never used again (default: none)
+ *               kill switch removed, which are never used again (default: review-log; must exist)
  *   --dry-run   print the plan; write nothing
  *
  * One round per category in the fixed order; never overwrites a day; never reuses a
@@ -38,7 +38,7 @@ const { values } = parseArgs({
     count: { type: 'string', default: '7' },
     start: { type: 'string' },
     seed: { type: 'string' },
-    log: { type: 'string' },
+    log: { type: 'string', default: 'review-log' },
     'dry-run': { type: 'boolean', default: false },
   },
 });
@@ -52,7 +52,7 @@ const Args = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
   seed: z.string().optional(),
-  log: z.string().optional(),
+  log: z.string().min(1),
   'dry-run': z.boolean(),
 });
 const parsed = Args.safeParse(values);
@@ -93,10 +93,7 @@ for (const f of await readdir(bankDir)) {
 }
 
 const spares = (await readSpares(resolve(base, args.spares))).map((s) => s.spare);
-const removed = args.log ? await readRemovedRounds(resolve(base, args.log)) : [];
-if (!args.log) {
-  console.error("! No --log: rounds the kill switch removed can't be recognised and left out.");
-}
+const removed = await readRemovedRounds(resolve(base, args.log));
 const result = buildDays({
   removed,
   spares,
@@ -131,15 +128,13 @@ for (const d of result.days) {
   if (existsSync(file)) throw new Error(`${file} appeared while building; nothing more written.`);
   await writeFile(file, JSON.stringify(d.puzzle, null, 2) + '\n');
 }
-if (args.log) {
-  const logDir = resolve(base, args.log);
-  await mkdir(logDir, { recursive: true });
-  const first = result.days[0]?.puzzle.date;
-  const last = result.days.at(-1)?.puzzle.date;
-  const mapping = Object.fromEntries(result.days.map((d) => [d.puzzle.date, d.roundIds]));
-  await writeFile(
-    join(logDir, `days-${first}-to-${last}.json`),
-    JSON.stringify({ builtAt: now.toISOString(), days: mapping }, null, 2) + '\n',
-  );
-}
+const logDir = resolve(base, args.log);
+await mkdir(logDir, { recursive: true });
+const first = result.days[0]?.puzzle.date;
+const last = result.days.at(-1)?.puzzle.date;
+const mapping = Object.fromEntries(result.days.map((d) => [d.puzzle.date, d.roundIds]));
+await writeFile(
+  join(logDir, `days-${first}-to-${last}.json`),
+  JSON.stringify({ builtAt: now.toISOString(), days: mapping }, null, 2) + '\n',
+);
 console.log(`✓ ${result.days.length} day(s) written to ${bankDir}`);

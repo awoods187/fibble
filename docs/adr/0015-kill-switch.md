@@ -17,9 +17,9 @@ have the old round open, or already have answered it.
 - **Spares are approved rounds** (`ApprovedRound`, with who approved them), one file each in
   `spares/`. `pnpm spares` sets them aside, and `build-days` never uses them. A spare is refused if it repeats an article or
   statement from the bank, the live day or a removed round, or is on a banned topic.
-- **The database is written first, and only if the day is unchanged since it was read.** Then the
-  bank file is updated to match, the used spare is removed, and the review log records both
-  rounds and the reason. A failure there is reported to fix by hand; the swap stays live.
+- **The review log is written first,** with both rounds and the reason, so no failure can lose what was
+  removed. Then the database, only if the day is unchanged since it was read. Then the bank file is
+  updated to match and the used spare is removed.
 - **It uses the existing `fibble_publisher` role,** which can already update days.
 - **Answers carry a fingerprint of the cards** (a hash of their public text). If it doesn't match,
   the server answers 409 instead of grading old cards against a new round.
@@ -33,7 +33,9 @@ have the old round open, or already have answered it.
 - **Unrelated problems don't block a swap.** A broken file elsewhere, or a banned topic in one of
   the day's other rounds, is reported and the swap goes on. The spare itself must be clean. A missing
   bank folder stops it, because that means a wrong path.
-- **If the database fails mid-write,** the command reads the day back to see whether the swap is live.
+- **A lost connection never counts as "nothing changed".** Unless Postgres itself refused the write, the
+  command looks again for a few seconds, then says it doesn't know. Running the same command again
+  finishes a swap that landed, or retries one that didn't.
 
 ## Consequences
 
