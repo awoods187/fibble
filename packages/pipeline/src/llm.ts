@@ -146,10 +146,11 @@ export class AnthropicLlmClient implements LlmClient {
 
     const usage = toCallUsage(req.model, response.usage);
     if (response.stop_reason === 'refusal') {
+      const details = response.stop_details;
       return {
         ok: false,
         reason: 'refusal',
-        detail: response.stop_details?.category ?? undefined,
+        detail: details?.type === 'refusal' ? (details.category ?? undefined) : undefined,
         usage,
       };
     }
