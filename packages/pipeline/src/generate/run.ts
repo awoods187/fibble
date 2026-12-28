@@ -4,8 +4,9 @@ import { MODELS } from '../models';
 import { type Prompt, render } from '../prompts';
 import type { RewordedTruth, StageContext, Trace } from '../types';
 import type { VerifiedLie } from '../verify/schemas';
-import { checkEra, checkLie, duplicateIndexes } from './checks';
+import { checkEra, checkLie, checkRegion, duplicateIndexes } from './checks';
 import { describePlan, planEras } from './eras';
+import { describeRegions, planRegions } from './places';
 import {
   type GenerationRecord,
   GenerationRecordSchema,
@@ -61,13 +62,15 @@ export interface GenerateOptions {
   /** Lies accepted by an earlier, interrupted run: the prompt avoids repeating them. */
   alreadyUsed?: string[];
   /**
-   * Truths whose dates set the time frames for lies, matched by category (default: the pairs').
-   * Used only when the prompt has a {{time_frames}} placeholder; older prompts are unchanged.
+   * Truths whose dates and places set the plan for lies, matched by category (default: the
+   * pairs'). Used only for prompts with a {{time_frames}} or {{places}} placeholder; older
+   * prompts are unchanged.
    */
-  eraTruths?: RewordedTruth[];
+  planTruths?: RewordedTruth[];
 }
 
 const TIME_FRAMES = /\{\{\s*time_frames\s*\}\}/;
+const PLACES = /\{\{\s*places\s*\}\}/;
 
 /** The pairs an interrupted run still has to do. Pairs whose call failed are tried again. */
 export function remainingPairs(pairs: TruthPair[], done: GenerationRecord[]): TruthPair[] {
@@ -85,8 +88,10 @@ export async function generateForPairs(
   opts: GenerateOptions,
 ): Promise<{ records: GenerationRecord[]; notStarted: number }> {
   const count = opts.count ?? DEFAULT_LIE_COUNT;
-  const usesEras = TIME_FRAMES.test(opts.prompt.system) || TIME_FRAMES.test(opts.prompt.user);
-  const eraTruths = opts.eraTruths ?? pairs.flat();
+  const promptText = `${opts.prompt.system}\n${opts.prompt.user}`;
+  const usesEras = TIME_FRAMES.test(promptText);
+  const usesPlaces = PLACES.test(promptText);
+  const planTruths = opts.planTruths ?? pairs.flat();
   const records: GenerationRecord[] = [];
   const used: string[] = [...(opts.alreadyUsed ?? [])];
   const save = (fields: unknown) => {
@@ -106,18 +111,16 @@ export async function generateForPairs(
     const truthIds: [string, string] = [pair[0].candidateId, pair[1].candidateId];
     const category = pair[0].category;
     const usage: CallUsage[] = [];
-    const eras = usesEras
-      ? planEras(
-          eraTruths.filter((t) => t.category === category).map((t) => t.text),
-          count,
-          truthIds.join('|'),
-        )
-      : undefined;
+    const pool = planTruths.filter((t) => t.category === category).map((t) => t.text);
+    const seed = truthIds.join('|');
+    const eras = usesEras ? planEras(pool, count, seed) : undefined;
+    const regions = usesPlaces ? planRegions(pool, count, seed) : undefined;
     const time_frames = eras ? describePlan(eras) : '';
+    const places = regions ? describeRegions(regions) : '';
 
     const call = await opts.llm.structured({
       model: MODELS.generateLies,
-      system: render(opts.prompt.system, { count: String(count), time_frames }),
+      system: render(opts.prompt.system, { count: String(count), time_frames, places }),
       user: render(opts.prompt.user, {
         category,
         truth_1: pair[0].text,
@@ -125,6 +128,7 @@ export async function generateForPairs(
         count: String(count),
         avoid: avoidList(used),
         time_frames,
+        places,
       }),
       schema: GeneratedLiesSchema,
       maxTokens: GENERATE_MAX_TOKENS,
@@ -147,6 +151,8 @@ export async function generateForPairs(
       const failures = checkLie(lie, pair);
       const era = eras?.[k];
       if (era) failures.push(...checkEra(lie.text, era, pair));
+      const region = regions?.[k];
+      if (region) failures.push(...checkRegion(lie.text, region));
       if (dupes.has(k))
         failures.push({ reason: 'duplicate', detail: 'Near-duplicate of an earlier lie' });
       if (failures.length) {

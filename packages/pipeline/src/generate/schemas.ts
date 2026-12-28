@@ -26,6 +26,7 @@ export const LIE_REJECTION_REASONS = [
   'sensitive-topic',
   'era-mismatch',
   'vague-decade',
+  'region-mismatch',
 ] as const;
 export type LieRejectionReason = (typeof LIE_REJECTION_REASONS)[number];
 

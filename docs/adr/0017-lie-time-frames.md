@@ -36,4 +36,4 @@ Prompts without `{{time_frames}}` behave as before.
 - `eraOf` reads four-digit measurements without a comma ("1200 metres") as years. It's rare, and
   costs one candidate.
 - Other cross-round tells are possible (sentence shape, kinds of subject). The prompt covers
-  those; only dates are enforced in code.
+  those; only dates, and since [ADR 0018](0018-lie-places.md) places, are enforced in code.

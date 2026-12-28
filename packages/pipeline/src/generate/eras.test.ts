@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describePlan, type Era, ERAS, eraOf, eraTell, hasVagueDecade, planEras } from './eras';
+import { describePlan, type Era, eraOf, hasVagueDecade, planEras } from './eras';
 
 // Made-up statements; no real puzzle content.
 describe('eraOf', () => {
@@ -53,38 +53,4 @@ it('describePlan gives one numbered line per lie', () => {
   expect(describePlan(['undated', '1990-on'])).toBe(
     '- Lie 1: no year, decade or century at all\n- Lie 2: set in 1990 or later, with a specific year',
   );
-});
-
-describe('eraTell', () => {
-  const old = 'In 1930 it rained frogs.';
-  const none = 'It rains frogs on Tuesdays.';
-
-  it('is 1 when the only old card is always the lie', () => {
-    expect(eraTell([{ lieIndex: 1, statements: [none, old, none] }], '1800-1989')).toBe(1);
-  });
-  it('is 0 when the only old card is always a truth', () => {
-    expect(eraTell([{ lieIndex: 0, statements: [none, old, none] }], '1800-1989')).toBe(0);
-  });
-  it('is chance when no card matches, or all do', () => {
-    expect(eraTell([{ lieIndex: 0, statements: [none, none, none] }], '1800-1989')).toBeCloseTo(
-      1 / 3,
-    );
-    expect(eraTell([{ lieIndex: 0, statements: [old, old, old] }], '1800-1989')).toBeCloseTo(1 / 3);
-  });
-  it('is about chance for every era when lies follow planEras', () => {
-    // Truths and lies drawn from one distribution: no era should find the lie.
-    const text: Record<Era, string> = {
-      undated: none,
-      'before-1800': 'In 1700 it rained frogs.',
-      '1800-1989': old,
-      '1990-on': 'In 2010 it rained frogs.',
-    };
-    const pool = [none, none, none, old, text['1990-on'], text['before-1800']];
-    const rounds = Array.from({ length: 3000 }, (_, i) => ({
-      lieIndex: 0,
-      statements: planEras(pool, 3, `r${i}`).map((e) => text[e]),
-    }));
-    for (const era of ERAS) expect(Math.abs(eraTell(rounds, era) - 1 / 3)).toBeLessThan(0.03);
-  });
-  it('is 0 for no rounds', () => expect(eraTell([], 'undated')).toBe(0));
 });

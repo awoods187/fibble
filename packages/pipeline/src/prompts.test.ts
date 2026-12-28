@@ -75,6 +75,7 @@ describe('example-v1 prompts', () => {
       count: '5',
       avoid: '-',
       time_frames: '-',
+      places: '-',
     };
     expect(`${render(p.system, vars)}${render(p.user, vars)}`).not.toMatch(/\{\{/);
   });

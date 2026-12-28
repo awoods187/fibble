@@ -61,11 +61,15 @@ From batch 1 (2026-12-28) unless noted.
    days. Geography also had 4.
 4. **Batch 1 wasn't fun enough.** 44 of the 80 selected truths were ranked only "fine". Batch 2 uses
    "great" truths and new prompts.
-5. **The content filter may be too strict** (184 of 550 candidates).
-6. **Predicted difficulty is a placeholder.** Real fool rates must replace it.
-7. **Nothing announces a new problem report.** They have to be checked in Neon
+5. **Places give lies away.** In batch 2's first 11 rounds, always picking the card set in Latin
+   America, Africa or Asia found the lie 70% of the time (chance is 33%). No lie left its place out,
+   but 35% of truths do. The pipeline now draws each lie's place from the truths
+   ([ADR 0018](adr/0018-lie-places.md)); no paid run has tested it yet.
+6. **The content filter may be too strict** (184 of 550 candidates).
+7. **Predicted difficulty is a placeholder.** Real fool rates must replace it.
+8. **Nothing announces a new problem report.** They have to be checked in Neon
    ([hosting.md](hosting.md)).
-8. **No decision on corrections:** a player marked wrong by a faulty round doesn't get the point.
+9. **No decision on corrections:** a player marked wrong by a faulty round doesn't get the point.
 
 ## Next
 

@@ -572,3 +572,13 @@ because nothing remembered it. Others let an unrelated problem stop an emergency
 record of a swap that was cut off. The second pass led to a redesign: the record is now written
 first, and repeating a command finishes an interrupted swap. The third pass found faults in that
 redesign. Fixes came with tests.
+
+### Follow-up: places give lies away too
+
+The prompt that fixed batch 1's dates told the model to look beyond Europe, and it overdid it:
+always picking the card set in Latin America, Africa or Asia found the lie 70% of the time. Lies'
+places are now drawn from the truths, like their dates ([ADR 0018](adr/0018-lie-places.md)).
+
+Running the new place matcher over earlier rounds reproduced that 70%, and showed a second tell
+nobody had noticed: every lie named a place, while 35% of truths don't. The first version also
+read the bird and the rodent in "Turkey" and "Guinea pigs" as places, so those have tests.

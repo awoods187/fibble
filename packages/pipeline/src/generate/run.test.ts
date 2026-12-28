@@ -225,7 +225,7 @@ describe('generateForPairs', () => {
       prompt,
       budget: new Budget(5),
       count: 3,
-      eraTruths: pool,
+      planTruths: pool,
     });
     expect(requests[0]?.user.split('\n')).toHaveLength(3);
     expect(requests[0]?.user).toContain('- Lie 1: no year');
@@ -234,6 +234,33 @@ describe('generateForPairs', () => {
       ['era-mismatch'],
       ['era-mismatch', 'vague-decade'],
     ]);
+  });
+
+  it('plans places when the prompt asks for them, and rejects lies set elsewhere', async () => {
+    const prompt = parsePrompt('generate-lies', 'test-v3', '# System\nx\n# User\n{{places}}');
+    const inPeru: GeneratedLie = {
+      ...LIE_B,
+      text: 'A bakery in Peru rings a small brass bell 3 times a day when the fresh rye loaves come out of its oven.',
+    };
+    const inKenya: GeneratedLie = {
+      ...LIE_B,
+      text: 'A night watchman in Kenya was paid 12 smoked eels a week, handed over at noon on Sunday by the clerk.',
+    };
+    // Every truth in the pool is set in Latin America, so every lie must be too.
+    const pool = [{ ...T1, text: 'A lighthouse in Chile is painted green.' }];
+    const { llm, requests } = fakeLlm([ok([inPeru, inKenya])]);
+    const { records } = await generateForPairs([[T1, T2]], CTX, {
+      llm,
+      prompt,
+      budget: new Budget(5),
+      count: 2,
+      planTruths: pool,
+    });
+    expect(requests[0]?.user).toBe(
+      '- Lie 1: set in Latin America or the Caribbean\n- Lie 2: set in Latin America or the Caribbean',
+    );
+    expect(records[0]?.accepted.map((l) => l.text)).toEqual([inPeru.text]);
+    expect(records[0]?.rejected.map((r) => r.reasons)).toEqual([['region-mismatch']]);
   });
 
   it('records a failed generator call without lies', async () => {
