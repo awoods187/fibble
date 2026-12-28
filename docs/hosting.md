@@ -5,13 +5,13 @@ How Fibble runs in production, and how to set it up from scratch. Design: [ADR 0
 ```mermaid
 flowchart LR
   B["fibble-content<br/>bank/YYYY-MM-DD.json"] -->|"nightly publish job<br/>fibble_publisher"| N[("Neon Postgres<br/>puzzles")]
-  N -->|"fibble_reader<br/>(SELECT only)"| V["Vercel<br/>Next.js app"]
+  N -->|"fibble_reader<br/>(SELECT puzzles, INSERT reports)"| V["Vercel<br/>Next.js app"]
   V -->|"date gate + allow-list"| P["Players"]
 ```
 
 - **Neon** stores the published days: **today through today + 3** (UTC).
-- **Vercel** runs the app. It reads with a role that can only `SELECT`, and the date gate
-  decides what is visible.
+- **Vercel** runs the app. Its role can only `SELECT` puzzles and `INSERT` problem reports, and
+  the date gate decides what is visible.
 - **The private repo's nightly job** publishes with a role that can insert and update, but
   never delete.
 - **No connection string lives in either repo.** They live in 1Password, Vercel and GitHub
@@ -32,7 +32,8 @@ flowchart LR
    Create roles in SQL, not with Neon's "New role" button: console-made roles get broad
    admin rights.
 4. Run [`packages/db/migrations/0001_puzzles.sql`](../packages/db/migrations/0001_puzzles.sql)
-   in the SQL Editor. It creates the table and grants the two roles their privileges.
+   and then [`0002_reports.sql`](../packages/db/migrations/0002_reports.sql) in the SQL Editor.
+   They create the tables and grant the two roles their privileges.
 5. In each 1Password item, add a hidden field `connection string`:
    `postgresql://<role>:<password>@<host>/neondb?sslmode=require`. The host is shown in
    Neon's **Connect** dialog. Don't save the owner's connection string anywhere.
@@ -41,7 +42,8 @@ flowchart LR
    DATABASE_URL_PUBLISHER="op://Private/fibble-neon-publisher/connection string" op run -- pnpm db:check --role publisher
    DATABASE_URL="op://Private/fibble-neon-reader/connection string" op run -- pnpm db:check --role reader
    ```
-   The reader may only SELECT; the publisher may SELECT, INSERT and UPDATE, never DELETE.
+   On `puzzles`, the reader may only SELECT; the publisher may SELECT, INSERT and UPDATE, never
+   DELETE. On `reports`, the reader may only INSERT and the publisher has no access.
 
 ## 2. Secrets for the publish job (private repo)
 
@@ -78,6 +80,17 @@ op read "op://Private/fibble-neon-publisher/connection string" \
   - Every day must pass the schema and the banned-topic filter, and must not be a sample.
   - One invalid day stops the whole run before any write.
   - A day that's already live is never changed; the kill switch is a separate, later tool.
+
+## Problem reports
+
+Players' reports land in the `reports` table (ADR 0014). Only the owner can read them, in
+Neon's SQL Editor:
+
+```sql
+SELECT date, round, card + 1 AS card, reason, count(*) AS reports, max(created_at) AS latest, statement
+FROM reports GROUP BY date, round, card, reason, statement
+ORDER BY latest DESC LIMIT 50;
+```
 
 ## Smoke test (sample days)
 

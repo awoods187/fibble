@@ -4,6 +4,7 @@ import {
   type LieIndex,
   type PublicPuzzle,
   PublicPuzzleSchema,
+  type ReportRequest,
 } from '@fibble/shared';
 
 /**
@@ -32,4 +33,14 @@ export async function submitAnswer(
   });
   if (!res.ok) throw new Error(`The answer couldn't be checked (HTTP ${res.status})`);
   return AnswerResultSchema.parse(await res.json());
+}
+
+/** Report a problem with a revealed card. Throws if it wasn't stored. */
+export async function submitReport(report: ReportRequest): Promise<void> {
+  const res = await fetch('/api/report', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(report),
+  });
+  if (!res.ok) throw new Error(`The report couldn't be sent (HTTP ${res.status})`);
 }

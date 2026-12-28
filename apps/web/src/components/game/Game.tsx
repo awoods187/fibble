@@ -243,6 +243,7 @@ export function Game({ initialPuzzle }: Props) {
             {play.result ? (
               <Reveal
                 key={n}
+                date={puzzle.date}
                 round={round}
                 result={play.result}
                 isLast={n === ROUNDS_PER_PUZZLE - 1}

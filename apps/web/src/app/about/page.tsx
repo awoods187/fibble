@@ -65,13 +65,7 @@ export default function AboutPage() {
           before it’s published. Fibs never involve living people or accuse real people or companies
           of anything.
         </p>
-        <p>
-          Spotted a mistake? Reporting is coming soon. Until then, please{' '}
-          <a className={link} href={`${REPO}/issues`}>
-            open an issue
-          </a>
-          .
-        </p>
+        <p>Spotted a mistake? After each round, every card has a “Report a problem” button.</p>
       </Section>
 
       <Section title="Credit and licenses">
@@ -113,8 +107,9 @@ export default function AboutPage() {
         <p>
           There are no accounts and no cookies. Your progress, streak and stats are stored only on
           this device, in your browser’s local storage. The server sees which card you chose in each
-          round so it can check your answer. Fibble itself stores nothing about who you are; like
-          any website, its host keeps short-lived request logs.
+          round so it can check your answer. If you report a card, we store the card, the reason and
+          the time, and nothing about you. Fibble itself stores nothing about who you are; like any
+          website, its host keeps short-lived request logs.
         </p>
       </Section>
 

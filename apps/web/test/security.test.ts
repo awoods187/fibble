@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import nextConfig from '../next.config';
 import robots from '@/app/robots';
 import { POST } from '@/app/api/puzzle/[date]/round/[n]/answer/route';
-import { MAX_ANSWER_BODY_BYTES } from '@/lib/puzzle-service';
+import { MAX_BODY_BYTES } from '@/lib/puzzle-service';
 import { AI_TRAINING_BOTS } from '@/lib/security/ai-bots';
 import { params } from './helpers';
 
@@ -102,14 +102,14 @@ describe('answer endpoint abuse limits', () => {
     );
 
   it('rejects a body over the size limit with 413', async () => {
-    const big = JSON.stringify({ choice: 0, pad: 'x'.repeat(MAX_ANSWER_BODY_BYTES) });
+    const big = JSON.stringify({ choice: 0, pad: 'x'.repeat(MAX_BODY_BYTES) });
     const res = await post(big);
     expect(res.status).toBe(413);
   });
 
   it('rejects a declared oversize content-length without reading the body', async () => {
     const res = await post('{"choice":0}', {
-      'content-length': String(10 * MAX_ANSWER_BODY_BYTES),
+      'content-length': String(10 * MAX_BODY_BYTES),
     });
     expect(res.status).toBe(413);
   });

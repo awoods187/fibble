@@ -4,13 +4,13 @@ What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
 
 ## What we protect
 
-| Asset                                          | Where it lives                                      | Risk if exposed                      |
-| ---------------------------------------------- | --------------------------------------------------- | ------------------------------------ |
-| Claude API access                              | No key exists: `ant auth login` and federation      | Spend on our account                 |
-| Tavily key (`SEARCH_API_KEY`)                  | `fibble-content` Actions secret, local `.env.local` | Spend on our account                 |
-| Database: reader (`DATABASE_URL`)              | Vercel env var (Production), 1Password              | Read published days: at most 4 ahead |
-| Database: publisher (`DATABASE_URL_PUBLISHER`) | `fibble-content` Actions secret, 1Password          | Insert and update days; never delete |
-| Future puzzles and answers                     | Private `fibble-content` repo, then the database    | The game is spoiled                  |
+| Asset                                          | Where it lives                                      | Risk if exposed                                        |
+| ---------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------ |
+| Claude API access                              | No key exists: `ant auth login` and federation      | Spend on our account                                   |
+| Tavily key (`SEARCH_API_KEY`)                  | `fibble-content` Actions secret, local `.env.local` | Spend on our account                                   |
+| Database: reader (`DATABASE_URL`)              | Vercel env var (Production), 1Password              | Read published days: at most 4 ahead; add junk reports |
+| Database: publisher (`DATABASE_URL_PUBLISHER`) | `fibble-content` Actions secret, 1Password          | Insert and update days; never delete                   |
+| Future puzzles and answers                     | Private `fibble-content` repo, then the database    | The game is spoiled                                    |
 
 ## Keeping keys out of the code
 
@@ -40,7 +40,7 @@ What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
 - **Claude:** only our `ant` login and, once set up, a federation rule that accepts tokens
   from `awoods187/fibble-content` workflows on `main` only.
 - **Database (ADR 0012):** two least-privilege roles. The app's `fibble_reader` can only
-  `SELECT`; the publish job's `fibble_publisher` can insert and update but never delete.
+  `SELECT` puzzles and `INSERT` problem reports (ADR 0014); the publish job's `fibble_publisher` can insert and update but never delete.
   The owner's connection string is stored nowhere. `pnpm db:check` verifies the privileges.
 - **Local secrets live in 1Password** and are used through `op run`, so `.env.local` holds
   only `op://` references. Scripts refuse a reference that wasn't resolved.
@@ -62,7 +62,9 @@ The API is public by design: players' browsers call it. What protects it:
   missing dates return the same 404.
 - The allow-list: puzzle responses go through `toPublicPuzzle`, and leak tests walk every
   key of every response.
-- Answer bodies over 1 KB get a 413 before they're parsed. Every API response is
+- Problem reports take fixed reasons only, store nothing about the player, and must be JSON, so
+  other sites can't post them with a form.
+- Request bodies over 1 KB get a 413 before they're parsed. Every API response is
   `Cache-Control: no-store` and `X-Robots-Tag: noindex`.
 - Security headers on every page: no framing, no MIME sniffing, strict referrers, HSTS, and
   no `X-Powered-By`.

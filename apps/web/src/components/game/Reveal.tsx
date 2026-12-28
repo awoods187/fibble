@@ -1,9 +1,11 @@
 'use client';
 
-import type { AnswerResult, PublicRound } from '@fibble/shared';
+import type { AnswerResult, LieIndex, PublicRound } from '@fibble/shared';
 import { useEffect, useRef } from 'react';
+import { ReportProblem } from './ReportProblem';
 
 interface Props {
+  date: string;
   round: PublicRound;
   result: AnswerResult;
   isLast: boolean;
@@ -15,7 +17,7 @@ interface Props {
  * true; each truth shows TRUE, a one-line expansion and its Wikipedia source. Colour is never
  * the only signal: every result also has an icon and a word.
  */
-export function Reveal({ round, result, isLast, onNext }: Props) {
+export function Reveal({ date, round, result, isLast, onNext }: Props) {
   const nextRef = useRef<HTMLButtonElement>(null);
   useEffect(() => nextRef.current?.focus(), []);
   const truthByIndex = new Map(result.truths.map((t) => [t.index, t]));
@@ -81,6 +83,7 @@ export function Reveal({ round, result, isLast, onNext }: Props) {
                   </div>
                 )
               )}
+              <ReportProblem date={date} round={round.round} card={i as LieIndex} isLie={isLie} />
             </article>
           );
         })}

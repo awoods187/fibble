@@ -40,6 +40,10 @@ try {
   console.log(
     `  SELECT ${p.select} · INSERT ${p.insert} · UPDATE ${p.update} · DELETE ${p.delete}`,
   );
+  const r = report.reports;
+  console.log(
+    `  reports table: ${r ? `present; SELECT ${r.select} · INSERT ${r.insert} · UPDATE ${r.update} · DELETE ${r.delete}` : 'MISSING'}`,
+  );
   if (issues.length) {
     console.error(`✗ ${issues.length} problem(s):`);
     for (const i of issues) console.error(`  - ${i}`);
