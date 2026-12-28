@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type Puzzle, PuzzleSchema, type Round } from '@fibble/shared';
@@ -185,7 +185,7 @@ describe('runKillSwitch', () => {
     dir = await mkdtemp(join(tmpdir(), 'fibble-kill-'));
     live = await day();
     db = live;
-    for (const d of ['bank', 'spares']) await mkdir(join(dir, d));
+    for (const d of ['bank', 'spares', 'log']) await mkdir(join(dir, d));
     await writeFile(join(dir, 'bank', `${DATE}.json`), JSON.stringify(live));
     const s = spare('sci', SCIENCE);
     await writeFile(join(dir, 'spares', spareFileName(s)), JSON.stringify(s));
@@ -218,7 +218,7 @@ describe('runKillSwitch', () => {
     expect(db).toBe(live);
     expect(await banked()).toEqual(live);
     expect(await readSpares(options.sparesDir)).toHaveLength(1);
-    expect(await readdir(dir)).not.toContain('log');
+    expect(await readdir(join(dir, 'log'))).toEqual([]);
   });
 
   it('swaps the round, then updates the bank, the spares and the review log', async () => {
@@ -252,9 +252,15 @@ describe('runKillSwitch', () => {
     const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
     expect(r).toMatchObject({
       status: 'swapped',
-      warnings: [expect.stringMatching(/bank file not updated.*already differed/)],
+      warnings: [expect.stringMatching(/bank file not updated.*differs from the live day/)],
     });
     expect(await banked()).toEqual(other);
+    // The spare stays, so the same command can finish once the bank is fixed.
+    await writeFile(join(dir, 'bank', `${DATE}.json`), JSON.stringify(live));
+    const again = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+    expect(again).toMatchObject({ status: 'finished', warnings: [] });
+    expect(await banked()).toEqual(db);
+    expect(await readSpares(options.sparesDir)).toEqual([]);
   });
 
   it('records the removed round so later runs can exclude it', async () => {
@@ -313,7 +319,7 @@ describe('runKillSwitch', () => {
     expect(await banked()).toEqual(live);
   });
 
-  it.each([undefined, '08006', 'EPIPE'])(
+  it.each([undefined, '08006', '57P01', '40003', 'EPIPE'])(
     'never claims nothing changed when only the connection failed (code %s), and can be repeated',
     async (code) => {
       let late: unknown;
@@ -330,10 +336,8 @@ describe('runKillSwitch', () => {
       // The write lands after all. A dry run says so, and the same command finishes the job.
       options.store.replaceDay = working;
       db = JSON.parse(JSON.stringify(late));
-      expect(await runKillSwitch(options)).toMatchObject({
-        status: 'refused',
-        reason: expect.stringMatching(/already live in this round.*--spare sci --apply/),
-      });
+      const dry = await runKillSwitch(options);
+      expect(dry.notices.join()).toMatch(/already live in this round.*--spare sci --apply/);
       expect(await swap()).toMatchObject({ status: 'finished', warnings: [] });
       expect(await banked()).toEqual(db);
       expect(await readSpares(options.sparesDir)).toEqual([]);
@@ -353,14 +357,50 @@ describe('runKillSwitch', () => {
     expect(await banked()).toEqual(db);
   });
 
-  it('changes nothing if the review log cannot be written', async () => {
-    await writeFile(join(dir, 'log'), 'a file where the folder should be');
-    expect(await swap()).toMatchObject({
+  it('changes nothing, and leaves no half-written file, if the review log cannot be written', async () => {
+    await chmod(options.logDir, 0o500);
+    const r = await swap();
+    await chmod(options.logDir, 0o700);
+    expect(r).toMatchObject({
       status: 'refused',
       reason: expect.stringMatching(/review log can't be written/),
     });
+    expect(await logs()).toEqual([]);
     expect(db).toBe(live);
     expect(await readSpares(options.sparesDir)).toHaveLength(1);
+  });
+
+  it('refuses to run without a review log folder', async () => {
+    options.logDir = join(dir, 'elsewhere');
+    expect(await swap()).toMatchObject({
+      status: 'refused',
+      reason: expect.stringMatching(/no review log folder/),
+    });
+    expect(db).toBe(live);
+  });
+
+  describe('when a spare went live but its records were lost', () => {
+    beforeEach(() => {
+      db = {
+        ...live,
+        rounds: live.rounds.map((r, i) => (i === 1 ? spare('sci', SCIENCE).round : r)),
+      };
+    });
+
+    it('can still replace it with another spare', async () => {
+      const b = spare('scib', SCIENCE);
+      await writeFile(join(options.sparesDir, spareFileName(b)), JSON.stringify(b));
+      const r = await runKillSwitch({ ...options, apply: true, spareId: 'scib' });
+      expect(r).toMatchObject({ status: 'swapped', warnings: [] });
+      expect(db).toMatchObject({ rounds: { 1: b.round } });
+      expect(await banked()).toEqual(db);
+    });
+
+    it('rebuilds the record from the bank when finishing', async () => {
+      expect(await swap()).toMatchObject({ status: 'finished', warnings: [] });
+      expect(await readRemovedRounds(options.logDir)).toEqual([live.rounds[1]]);
+      expect(await banked()).toEqual(db);
+    });
   });
 
   it('refuses a bank folder with no puzzle days in it', async () => {

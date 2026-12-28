@@ -32,5 +32,12 @@ export function readSecret(
 
 /** A query function over HTTP (Neon's serverless driver), suited to Vercel functions. */
 export function connect(url: string): Sql {
+  // Check it first: the driver only does so on the first query, and its error quotes the whole
+  // string, password included.
+  const valid =
+    /^postgres(ql)?:\/\//.test(url) &&
+    URL.canParse(url) &&
+    URL.canParse(url.replace(/^postgres(ql)?:/, 'https:'));
+  if (!valid) throw new Error('The database connection string is not a valid postgresql:// URL.');
   return neon(url) as unknown as Sql;
 }

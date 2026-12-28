@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PuzzleStore } from '@fibble/db';
 import { type Puzzle, PuzzleSchema, type Round, RoundSchema } from '@fibble/shared';
@@ -130,12 +130,25 @@ const safeMessage = (e: unknown) =>
 
 /**
  * Whether Postgres itself refused the statement, so it certainly didn't happen: the error carries
- * an SQLSTATE code. Class 08 is a lost connection, and Node's own codes (EPIPE) start with E.
+ * an SQLSTATE code. Not proof: a lost connection (08), a server shutting down (57P) or "completion
+ * unknown" (40003), which can all follow a commit. Node's own codes (EPIPE) start with E.
  */
 const databaseRefused = (e: unknown) => {
   const code = (e as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && /^(?!08|E)[0-9A-Z]{5}$/.test(code);
+  return typeof code === 'string' && /^(?!08|57P|40003|E)[0-9A-Z]{5}$/.test(code);
 };
+
+/** Write a whole file or nothing: a cut-off write must not leave half a JSON file behind. */
+async function writeWhole(file: string, value: unknown): Promise<void> {
+  const temp = `${file}.tmp`;
+  try {
+    await writeFile(temp, JSON.stringify(value, null, 2) + '\n');
+    await rename(temp, file);
+  } catch (e) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw e;
+  }
+}
 
 const sleep = () => new Promise<void>((done) => setTimeout(done, 2000));
 
@@ -149,6 +162,8 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
   const notices: string[] = [];
   const refused = (reason: string): KillSwitchResult => ({ status: 'refused', reason, notices });
   if (!existsSync(o.bankDir)) return refused(`there is no bank folder at ${o.bankDir}`);
+  // The log says which rounds were removed before; without it one could come back.
+  if (!existsSync(o.logDir)) return refused(`there is no review log folder at ${o.logDir}`);
   const [spareFolder, bankFolder, removedFolder, days] = await Promise.all([
     loadSpares(o.sparesDir),
     loadBank(o.bankDir),
@@ -159,7 +174,6 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
   for (const bad of [...spareFolder.bad, ...bankFolder.bad, ...removedFolder.bad]) {
     notices.push(`skipped, so not checked for repeats: ${bad}`);
   }
-  if (!existsSync(o.logDir)) notices.push(`there is no review log at ${o.logDir} yet`);
   if (!bankFolder.items.length) return refused(`there are no readable days in ${o.bankDir}`);
   const spares = spareFolder.items.map((i) => ({ file: i.file, spare: i.value }));
   const bank = bankFolder.items.map((i) => i.value);
@@ -167,46 +181,66 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
   const bankFile = join(o.bankDir, `${o.date}.json`);
   const banked = bank.find((p) => p.date === o.date);
 
-  const warnings: string[] = [];
-  const attempt = async (what: string, fn: () => Promise<void>) => {
-    try {
-      await fn();
-    } catch (e) {
-      warnings.push(`${what}: ${safeMessage(e)}`);
-    }
-  };
-  /** Once a swap is live: make the bank match, and take the used spare out. */
-  const catchUp = async (live: Puzzle, used: { file: string }, bankWas: (p: Puzzle) => boolean) => {
-    await attempt('bank file not updated', async () => {
-      if (!banked) throw new Error(`${bankFile} is missing or can't be read`);
-      if (canonical(banked) === canonical(live)) return;
-      if (!bankWas(banked)) throw new Error(`${bankFile} already differed from the live day`);
-      await writeFile(bankFile, JSON.stringify(live, null, 2) + '\n');
+  const stamp = o.now.toISOString().replace(/[:.]/g, '-');
+  const logFile = join(o.logDir, `swap-${o.date}-round-${o.round}-${stamp}.json`);
+  const record = (removed: Round, replacement: ApprovedRound) =>
+    writeWhole(logFile, {
+      swappedAt: o.now.toISOString(),
+      date: o.date,
+      round: o.round,
+      reason: o.reason,
+      removed,
+      replacement,
     });
-    await attempt('used spare not removed', () => rm(used.file));
+
+  const warnings: string[] = [];
+  /** Once a swap is live: make the bank match, and only then take the used spare out. */
+  const catchUp = async (live: Puzzle, spareFile: string) => {
+    try {
+      if (!banked) throw new Error(`${bankFile} is missing or can't be read`);
+      const others = (p: Puzzle) =>
+        canonical({ ...p, rounds: p.rounds.filter((_, i) => i !== o.round - 1) });
+      if (others(banked) !== others(live)) {
+        throw new Error(`${bankFile} differs from the live day in more than this round`);
+      }
+      if (canonical(banked) !== canonical(live)) await writeWhole(bankFile, live);
+    } catch (e) {
+      // The spare's file is how a repeat run knows there's something to finish, so it stays.
+      warnings.push(`bank file not updated: ${safeMessage(e)}. Then run the same command again`);
+      return;
+    }
+    await rm(spareFile, { force: true }).catch((e: unknown) => {
+      warnings.push(`used spare not removed: ${safeMessage(e)}`);
+    });
   };
 
-  // A spare that's still in the folder but already live is a run that was cut off.
+  // A spare that's still in the folder but already live is a run that was cut off. Naming it
+  // finishes its records; naming another spare replaces it like any live round.
   const live = PuzzleSchema.safeParse(stored);
   const liveRound = live.success ? live.data.rounds[o.round - 1] : undefined;
   const landed = liveRound && spares.find((s) => canonical(s.spare.round) === canonical(liveRound));
   if (live.success && liveRound && landed) {
     const id = landed.spare.roundId;
-    if (!o.apply || o.spareId !== id) {
-      return refused(
-        `spare ${id} is already live in this round, from a run that was cut off. ` +
-          `To finish its records, use --spare ${id} --apply`,
-      );
+    if (o.apply && o.spareId === id) {
+      if (!removedFolder.items.some((i) => i.value.replacement?.roundId === id)) {
+        const old = banked?.rounds[o.round - 1];
+        if (old && canonical(old) !== canonical(liveRound)) {
+          try {
+            await record(old, landed.spare);
+          } catch (e) {
+            return refused(`the review log can't be written: ${safeMessage(e)}`);
+          }
+        } else {
+          warnings.push(`no swap record in ${o.logDir} says which round spare ${id} replaced`);
+        }
+      }
+      await catchUp(live.data, landed.file);
+      return { status: 'finished', live: liveRound, warnings, notices };
     }
-    if (!removedFolder.items.some((i) => i.value.replacement?.roundId === id)) {
-      return refused(`spare ${id} is already live, but no swap record in ${o.logDir} mentions it`);
-    }
-    const withSpare = (p: Puzzle) => ({
-      ...p,
-      rounds: p.rounds.map((r, i) => (i === o.round - 1 ? liveRound : r)),
-    });
-    await catchUp(live.data, landed, (p) => canonical(withSpare(p)) === canonical(live.data));
-    return { status: 'finished', live: liveRound, warnings, notices };
+    notices.push(
+      `spare ${id} is already live in this round, from a run that was cut off. ` +
+        `To finish its records: --spare ${id} --apply`,
+    );
   }
 
   const plan = planSwap({
@@ -225,43 +259,31 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
   const used = spares.find((s) => s.spare.roundId === o.spareId);
   if (!used) return refused('name the spare to use when applying');
 
-  const stamp = o.now.toISOString().replace(/[:.]/g, '-');
-  const logFile = join(o.logDir, `swap-${o.date}-round-${o.round}-${stamp}.json`);
-  const entry = {
-    swappedAt: o.now.toISOString(),
-    date: o.date,
-    round: o.round,
-    reason: o.reason,
-    removed: plan.before,
-    replacement: plan.spare,
-  };
   try {
-    await mkdir(o.logDir, { recursive: true });
-    await writeFile(logFile, JSON.stringify(entry, null, 2) + '\n', { flag: 'wx' });
+    await record(plan.before, plan.spare);
   } catch (e) {
-    return refused(
-      `the review log can't be written (${safeMessage(e)}). Fix it, or pass --log with another folder`,
-    );
+    return refused(`the review log can't be written: ${safeMessage(e)}`);
   }
   /** The swap certainly didn't happen, so its log entry goes. */
   const undone = async (reason: string) => {
-    await rm(logFile, { force: true });
+    await rm(logFile, { force: true }).catch(() => {
+      notices.push(`delete ${logFile}: it records a swap that didn't happen`);
+    });
     return refused(reason);
   };
 
+  let replaced: boolean;
   try {
-    if (!(await o.store.replaceDay(o.date, stored, plan.puzzle))) {
-      return await undone(`${o.date} changed while this ran: do a new dry run`);
-    }
+    replaced = await o.store.replaceDay(o.date, stored, plan.puzzle);
   } catch (e) {
     const error = safeMessage(e);
     if (databaseRefused(e)) return undone(`the database refused the write: ${error}`);
     // Only the connection failed. The write may have landed, or may still be about to.
-    if (!(await landedAfterAll(o, plan.puzzle))) {
-      return { status: 'unknown', plan, error, logFile, notices };
-    }
+    replaced = await landedAfterAll(o, plan.puzzle);
+    if (!replaced) return { status: 'unknown', plan, error, logFile, notices };
   }
-  await catchUp(plan.puzzle, used, (p) => canonical(p) === canonical(stored));
+  if (!replaced) return undone(`${o.date} changed while this ran: do a new dry run`);
+  await catchUp(plan.puzzle, used.file);
   return { status: 'swapped', plan, logFile, warnings, notices };
 }
 
