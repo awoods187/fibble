@@ -40,7 +40,7 @@ unusual-articles --topics …`).
      dates. It never overwrites a day, and never reuses a Wikipedia article already in the
      bank.
    - It rebalances lie positions so each card is the lie equally often across the batch.
-   - Puzzles are numbered from `LAUNCH_DATE` (2026-11-25, Andy's private launch: Fibble #1).
+   - Puzzles are numbered from `LAUNCH_DATE` (2026-12-29, Andy's private launch: Fibble #1; moved from 2026-11-25 before any real day existed).
      With an empty bank, the first day built is today; no day before launch is built.
    - **Basic dedupe** (PRD stage 6): besides article reuse, a round is skipped if any of its
      statements shares most of its words with one already in the bank or the batch.

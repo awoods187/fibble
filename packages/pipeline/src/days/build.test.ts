@@ -12,6 +12,8 @@ const sample = (date: string) =>
 // Three sample days give three real-format rounds per category.
 const DAYS = ['2026-11-24', '2026-11-25', '2026-11-26'].map(sample);
 const NOW = new Date('2026-11-25T12:00:00Z');
+// Pinned here so moving the real LAUNCH_DATE doesn't change these tests.
+const LAUNCH = '2026-11-25';
 
 function approved(dayIdx: number, catIdx: number): ApprovedRound {
   // The placeholder days cite one article everywhere; give each truth its own, as real rounds do.
@@ -62,6 +64,7 @@ const input = (over: Partial<Parameters<typeof buildDays>[0]> = {}) =>
     count: 7,
     seed: 's',
     now: NOW,
+    launchDate: LAUNCH,
     ...over,
   }) as Parameters<typeof buildDays>[0];
 
@@ -154,13 +157,15 @@ describe('helpers', () => {
   });
 
   it('nextDates skips taken dates', () => {
-    expect(nextDates(['2026-11-27'], '2026-11-26', NOW, 3)).toEqual([
+    expect(nextDates(['2026-11-27'], '2026-11-26', NOW, 3, LAUNCH)).toEqual([
       '2026-11-26',
       '2026-11-28',
       '2026-11-29',
     ]);
     // Empty bank: today, but never before launch.
-    expect(nextDates([], undefined, NOW, 1)).toEqual(['2026-11-25']);
-    expect(nextDates([], undefined, new Date('2026-11-01T00:00:00Z'), 1)).toEqual(['2026-11-25']);
+    expect(nextDates([], undefined, NOW, 1, LAUNCH)).toEqual(['2026-11-25']);
+    expect(nextDates([], undefined, new Date('2026-11-01T00:00:00Z'), 1, LAUNCH)).toEqual([
+      '2026-11-25',
+    ]);
   });
 });
