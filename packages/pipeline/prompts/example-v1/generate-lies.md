@@ -2,7 +2,7 @@
 stage: generate-lies
 version: example-v1
 model: claude-opus-5-5
-inputs: [category, truth_1, truth_2, count, avoid]
+inputs: [category, truth_1, truth_2, count, avoid, time_frames]
 output: GeneratedLies (src/generate/schemas.ts), enforced with structured outputs
 ---
 
@@ -54,6 +54,11 @@ really could have been true", never "that's a cheap trick".
 9. **Don't repeat the batch.** Avoid the places, people, institutions and props listed as
    already used. Each round should feel like a different corner of the world.
 
+10. **Keep to the planned time frames.** Each lie gets one, listed below in order. Dates must not
+    give the lie away, so follow the plan exactly: a lie with no date may still use other
+    numbers. Give an exact year rather than a decade like "the 1920s", and don't open every
+    lie with its date.
+
 ## The "why it sounded true" note
 
 For each lie, write a one-sentence `lieNote` shown to players after the reveal. It explains
@@ -82,5 +87,8 @@ Truth 2: {{truth_2}}
 
 Already used in other rounds of this batch (don't reuse their places, people or props):
 {{avoid}}
+
+Time frames, in order:
+{{time_frames}}
 
 Write {{count}} candidate lies for this round.

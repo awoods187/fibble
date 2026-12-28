@@ -34,6 +34,8 @@ export interface VerifyOptions {
   /** Most evidence items shown to the judge (PRD: 5 to 10). */
   maxEvidence?: number;
   judgeEffort?: Effort;
+  /** Plausibility a lie needs to pass (default MIN_PLAUSIBILITY). */
+  minPlausibility?: number;
   /** Called with each result as soon as it exists, so a crash loses at most one lie. */
   onVerified?: (result: VerifiedLie) => void;
 }
@@ -80,8 +82,12 @@ export function mergeEvidence(groups: Evidence[][], max: number): Evidence[] {
 }
 
 /** The PRD's pass rule: not supported by evidence, and believable. */
-export function passes(label: VerificationLabel, plausibility: number): boolean {
-  return label !== 'supported' && plausibility >= MIN_PLAUSIBILITY;
+export function passes(
+  label: VerificationLabel,
+  plausibility: number,
+  floor = MIN_PLAUSIBILITY,
+): boolean {
+  return label !== 'supported' && plausibility >= floor;
 }
 
 /**
@@ -150,6 +156,7 @@ export async function verifyLies(
   ctx: StageContext,
   opts: VerifyOptions,
 ): Promise<{ verified: VerifiedLie[]; stats: VerifyStats }> {
+  const floor = opts.minPlausibility ?? MIN_PLAUSIBILITY;
   const verified: VerifiedLie[] = [];
   const stats: VerifyStats = {
     lies: lies.length,
@@ -211,7 +218,7 @@ export async function verifyLies(
       ? Math.min(5, Math.max(1, Math.round(p.output.plausibility)))
       : undefined;
     const plausibilityReason = p.ok ? p.output.reason.trim() : undefined;
-    if (plausibility !== undefined && plausibility < MIN_PLAUSIBILITY) stats.lowPlausibility++;
+    if (plausibility !== undefined && plausibility < floor) stats.lowPlausibility++;
 
     const q = await opts.llm.structured({
       model: MODELS.verifyQueries,
@@ -280,7 +287,7 @@ export async function verifyLies(
       judgeRationale: rationale.trim(),
       citedEvidence: citedEvidence.filter((n) => n >= 1 && n <= evidence.length),
       // No plausibility rating (the call failed) means no pass: fail closed.
-      passed: plausibility !== undefined && passes(label, plausibility),
+      passed: plausibility !== undefined && passes(label, plausibility, floor),
     });
   }
 
