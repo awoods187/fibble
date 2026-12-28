@@ -45,10 +45,10 @@ export function isDateArchived(date: string, now: Date): boolean {
 }
 
 /**
- * Launch day: Fibble #1 (private launch, 2026-11-25). Puzzle numbers count from here and no
+ * Launch day: Fibble #1 (private launch, 2026-12-29). Puzzle numbers count from here and no
  * day before it can be built. Change it only before anything is public: it renumbers every day.
  */
-export const LAUNCH_DATE = '2026-11-25';
+export const LAUNCH_DATE = '2026-12-29';
 
 /** Puzzle number: launch day is Fibble #1. Throws for dates before launch. */
 export function puzzleNumber(date: string, launchDate: string): number {

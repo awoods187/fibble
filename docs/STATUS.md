@@ -3,11 +3,11 @@
 The single place to see where Fibble is. **Update it in every PR that changes the picture.**
 Numbers only: real truths, lies and rounds stay in the private `fibble-content` repo.
 
-_Last updated: 2026-11-25 (PWA and About G3 PR)._
+_Last updated: 2026-12-28 (launch date moved to 2026-12-29; other sections not yet refreshed)._
 
 ## Where we are
 
-**Phase:** private launch, **2026-11-25 = Fibble #1**. The pipeline runs from Wikipedia to bank
+**Phase:** private launch, **2026-12-29 = Fibble #1**. The pipeline runs from Wikipedia to bank
 days (stages 1–5, review, day assembly).
 The game plays a full day by swipe, tap, keys or list view, with motion and haptics, and installs as an app (G1–G3). Hosting is built but waiting on Vercel.
 Next: and the first real days (a paid batch plus Andy's review).

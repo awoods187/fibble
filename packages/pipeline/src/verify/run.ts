@@ -34,6 +34,8 @@ export interface VerifyOptions {
   /** Most evidence items shown to the judge (PRD: 5 to 10). */
   maxEvidence?: number;
   judgeEffort?: Effort;
+  /** Called with each result as soon as it exists, so a crash loses at most one lie. */
+  onVerified?: (result: VerifiedLie) => void;
 }
 
 export interface VerifyStats {
@@ -188,6 +190,7 @@ export async function verifyLies(
         ...fields,
       });
       verified.push(v);
+      opts.onVerified?.(v);
       stats.labels[v.label ?? 'unjudged']++;
       if (v.passed) stats.passed++;
       stats.webSearches += v.webSearches;

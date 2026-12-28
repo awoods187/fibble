@@ -17,6 +17,7 @@ import {
   generateForPairs,
   lieId,
   pairTruths,
+  remainingPairs,
   type TruthPair,
 } from './run';
 import { GenerationRecordSchema, type GeneratedLie } from './schemas';
@@ -121,6 +122,45 @@ const ok = (lies: GeneratedLie[]): StructuredResult<unknown> => ({
   ok: true,
   output: { lies },
   usage: usage('claude-opus-5-5', 0.05),
+});
+
+describe('saving and resuming', () => {
+  const pairs: TruthPair[] = [
+    [T1, T2],
+    [T2, T3],
+  ];
+  const opts = (llm: LlmClient) => ({ llm, prompt: PROMPT, budget: new Budget(1) });
+
+  it('hands over each record before the next call, so a crash keeps earlier pairs', async () => {
+    const seen: string[][] = [];
+    const { llm } = fakeLlm([ok([LIE_A])]); // the second call throws
+    await expect(
+      generateForPairs(pairs, CTX, { ...opts(llm), onRecord: (r) => seen.push(r.truthIds) }),
+    ).rejects.toThrow('unexpected LLM call');
+    expect(seen).toEqual([['t1', 't2']]);
+  });
+
+  it('remainingPairs skips finished pairs and retries failed ones', async () => {
+    const failed: StructuredResult<unknown> = {
+      ok: false,
+      reason: 'api-error',
+      detail: 'x',
+      usage: usage('claude-opus-5-5', 0),
+    };
+    const { records } = await generateForPairs(
+      pairs,
+      CTX,
+      opts(fakeLlm([ok([LIE_A]), failed]).llm),
+    );
+    expect(remainingPairs(pairs, records)).toEqual([pairs[1]]);
+    expect(remainingPairs(pairs, [])).toEqual(pairs);
+  });
+
+  it('tells the prompt about lies from the interrupted run', async () => {
+    const { llm, requests } = fakeLlm([ok([LIE_B])]);
+    await generateForPairs([pairs[0]!], CTX, { ...opts(llm), alreadyUsed: [LIE_A.text] });
+    expect(requests[0]?.user).toContain(LIE_A.text);
+  });
 });
 
 describe('pairTruths', () => {

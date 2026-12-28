@@ -131,6 +131,22 @@ const run = (f: ReturnType<typeof fakes>, lies = [LIE], budgetUsd = 10) =>
   });
 
 describe('verifyLies', () => {
+  it('hands over each result before starting the next lie, so a crash keeps earlier ones', async () => {
+    const f = fakes([plausible(4), queriesReply(['q']), judgeReply('contradicted', [1])]);
+    const seen: string[] = [];
+    await expect(
+      verifyLies([LIE, { ...LIE, id: 'second' }], CTX, {
+        llm: f.llm,
+        prompts: PROMPTS,
+        wiki: f.wiki,
+        tavily: f.tavily,
+        budget: new Budget(10),
+        onVerified: (v) => seen.push(v.lie.id),
+      }),
+    ).rejects.toThrow('unexpected LLM call');
+    expect(seen).toEqual([LIE.id]);
+  });
+
   it('rates plausibility, writes queries, searches both sources, and passes a contradicted lie', async () => {
     const f = fakes([
       plausible(4),
