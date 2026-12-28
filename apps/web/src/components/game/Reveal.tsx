@@ -1,6 +1,11 @@
 'use client';
 
-import type { AnswerResult, LieIndex, PublicRound } from '@fibble/shared';
+import {
+  type AnswerResult,
+  type LieIndex,
+  type PublicRound,
+  roundFingerprint,
+} from '@fibble/shared';
 import { useEffect, useRef } from 'react';
 import { ReportProblem } from './ReportProblem';
 
@@ -83,7 +88,13 @@ export function Reveal({ date, round, result, isLast, onNext }: Props) {
                   </div>
                 )
               )}
-              <ReportProblem date={date} round={round.round} card={i as LieIndex} isLie={isLie} />
+              <ReportProblem
+                date={date}
+                round={round.round}
+                card={i as LieIndex}
+                isLie={isLie}
+                fingerprint={roundFingerprint(round)}
+              />
             </article>
           );
         })}

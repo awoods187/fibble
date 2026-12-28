@@ -1,0 +1,213 @@
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { type Puzzle, PuzzleSchema, type Round } from '@fibble/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ApprovedRound } from '../review/schemas';
+import { type KillSwitchOptions, readSpares, runKillSwitch } from './run';
+import { countSpares, pickSpares, planSwap, spareFileName } from './swap';
+
+const EXAMPLE = resolve(import.meta.dirname, '../../../../content-example');
+const DATE = '2026-11-24';
+const NOW = new Date('2026-11-24T12:00:00Z');
+
+/** A sample day standing in for a real one. */
+async function day(date = DATE): Promise<Puzzle> {
+  const raw = JSON.parse(await readFile(join(EXAMPLE, '2026-11-24.json'), 'utf8'));
+  delete raw.sample;
+  return PuzzleSchema.parse({ ...raw, date });
+}
+
+/** An approved round whose words and articles appear nowhere else. */
+function spare(id: string, category: Round['category']): ApprovedRound {
+  const text = (k: number) =>
+    Array.from({ length: 9 }, (_, i) => `${id}word${'abc'[k]}${'abcdefghi'[i]}`)
+      .join(' ')
+      .padEnd(90, 'x')
+      .slice(0, 150);
+  const truth = (k: number) => ({
+    text: text(k),
+    expansion: 'One plain sentence.',
+    source: { title: `${id}-${k}`, url: 'https://en.wikipedia.org/wiki/X', revisionId: 1 },
+  });
+  return {
+    roundId: id,
+    round: {
+      category,
+      difficulty: 3,
+      statements: [truth(0), { text: text(1) }, truth(2)],
+      lieIndex: 1,
+      lieNote: 'It sounds plausible.',
+    },
+    truthIds: [`${id}-a`, `${id}-c`],
+    lieId: `${id}-b`,
+    sourceTitles: [`${id}-0`, `${id}-2`],
+    reviewSetId: 'set',
+    reviewedBy: 'Andy',
+    reviewedAt: '2026-11-23T00:00:00Z',
+  };
+}
+const HISTORY = 'History';
+const SCIENCE = 'Science & Nature';
+
+describe('planSwap', () => {
+  const base = async () => ({
+    date: DATE,
+    round: 2,
+    stored: (await day()) as unknown,
+    spares: [spare('hist', HISTORY), spare('sci', SCIENCE), spare('scib', SCIENCE)],
+    bank: [await day()],
+    now: NOW,
+  });
+
+  it('replaces only the named round, with a spare from its category', async () => {
+    const input = await base();
+    const plan = planSwap(input);
+    if (!plan.ok) throw new Error(plan.reason);
+    const live = await day();
+    expect(plan.spare.roundId).toBe('sci');
+    expect(plan.otherSpares).toBe(1);
+    expect(plan.before).toEqual(live.rounds[1]);
+    expect(plan.puzzle).toEqual({
+      ...live,
+      rounds: live.rounds.map((r, i) => (i === 1 ? plan.spare.round : r)),
+    });
+  });
+
+  it('uses the spare it is told to, and refuses one from another category', async () => {
+    const input = await base();
+    expect(planSwap({ ...input, spareId: 'scib' })).toMatchObject({
+      ok: true,
+      spare: { roundId: 'scib' },
+    });
+    expect(planSwap({ ...input, spareId: 'hist' })).toMatchObject({ ok: false });
+  });
+
+  it.each([
+    ['2026-11-26', /isn't live yet/],
+    ['2026-11-20', /is over/],
+    ['2026-02-30', /not a real date/],
+  ])('refuses %s', async (date, reason) => {
+    const plan = planSwap({ ...(await base()), date });
+    expect(plan).toMatchObject({ ok: false, reason: expect.stringMatching(reason) });
+  });
+
+  it('refuses a day that is missing from the database, or has no usable spare', async () => {
+    const input = await base();
+    expect(planSwap({ ...input, stored: undefined })).toMatchObject({ ok: false });
+    const reused = spare('sci', SCIENCE);
+    reused.sourceTitles = [
+      (await day()).rounds[0]!.statements.find((s) => s.source)!.source!.title,
+    ];
+    expect(planSwap({ ...input, spares: [reused] })).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/no usable .* \(1 in spares/),
+    });
+    expect(planSwap({ ...input, spares: [reused], spareId: 'sci' })).toMatchObject({
+      reason: expect.stringMatching(/article already in/),
+    });
+  });
+
+  it('refuses a spare on a banned topic', async () => {
+    const bad = spare('sci', SCIENCE);
+    bad.round.lieNote = 'It sounds like something the Nazis did.';
+    expect(planSwap({ ...(await base()), spares: [bad] })).toMatchObject({ ok: false });
+  });
+});
+
+describe('pickSpares', () => {
+  it('tops up each category, skipping rounds already set aside', () => {
+    const existing = [spare('one', HISTORY)];
+    const approved = ['one', 'two', 'three'].map((id) => spare(id, HISTORY));
+    const picks = pickSpares([...approved, spare('sci', SCIENCE)], existing, [], 2);
+    expect(picks.map((p) => p.roundId)).toEqual(['two', 'sci']);
+    expect([...countSpares([...existing, ...picks], []).values()]).toEqual([2, 1, 0, 0, 0]);
+  });
+});
+
+describe('runKillSwitch', () => {
+  let dir: string;
+  let live: Puzzle;
+  let options: KillSwitchOptions;
+  let db: unknown;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'fibble-kill-'));
+    live = await day();
+    db = live;
+    for (const d of ['bank', 'spares']) await mkdir(join(dir, d));
+    await writeFile(join(dir, 'bank', `${DATE}.json`), JSON.stringify(live));
+    const s = spare('sci', SCIENCE);
+    await writeFile(join(dir, 'spares', spareFileName(s)), JSON.stringify(s));
+    options = {
+      store: {
+        getDays: async () => new Map([[DATE, db]]),
+        replaceDay: async (_d, expected, next) => {
+          if (db !== expected) return false;
+          db = next;
+          return true;
+        },
+      },
+      bankDir: join(dir, 'bank'),
+      sparesDir: join(dir, 'spares'),
+      logDir: join(dir, 'log'),
+      date: DATE,
+      round: 2,
+      reason: 'lie is true',
+      apply: false,
+      now: NOW,
+    };
+  });
+  afterEach(() => rm(dir, { recursive: true, force: true }));
+  const banked = async () => JSON.parse(await readFile(join(dir, 'bank', `${DATE}.json`), 'utf8'));
+
+  it('changes nothing in a dry run, or without a named spare', async () => {
+    expect((await runKillSwitch(options)).status).toBe('planned');
+    expect((await runKillSwitch({ ...options, apply: true })).status).toBe('refused');
+    expect(db).toBe(live);
+    expect(await banked()).toEqual(live);
+    expect(await readSpares(options.sparesDir)).toHaveLength(1);
+    expect(await readdir(dir)).not.toContain('log');
+  });
+
+  it('swaps the round, then updates the bank, the spares and the review log', async () => {
+    const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+    if (r.status !== 'swapped') throw new Error(r.status);
+    expect(r.warnings).toEqual([]);
+    expect(db).toEqual(r.plan.puzzle);
+    expect(await banked()).toEqual(r.plan.puzzle);
+    expect(await readSpares(options.sparesDir)).toEqual([]);
+    expect(JSON.parse(await readFile(r.logFile, 'utf8'))).toMatchObject({
+      date: DATE,
+      round: 2,
+      reason: 'lie is true',
+      removed: live.rounds[1],
+      replacement: { roundId: 'sci', reviewedBy: 'Andy' },
+    });
+  });
+
+  it('writes nothing if the day changed after it was read', async () => {
+    options.store.replaceDay = async () => false;
+    const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+    expect(r).toMatchObject({ status: 'refused', reason: expect.stringMatching(/changed while/) });
+    expect(await banked()).toEqual(live);
+    expect(await readSpares(options.sparesDir)).toHaveLength(1);
+  });
+
+  it('leaves a bank file that already differed alone, and says so', async () => {
+    const other = { ...live, puzzleNumber: 99 };
+    await writeFile(join(dir, 'bank', `${DATE}.json`), JSON.stringify(other));
+    const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+    expect(r).toMatchObject({
+      status: 'swapped',
+      warnings: [expect.stringMatching(/bank file not updated.*already differed/)],
+    });
+    expect(await banked()).toEqual(other);
+  });
+
+  it('keeps the spare if the review log could not be written', async () => {
+    await writeFile(join(dir, 'log'), 'a file where the folder should be');
+    const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+    expect(r).toMatchObject({ status: 'swapped', warnings: [expect.stringMatching(/review log/)] });
+    expect(await readSpares(options.sparesDir)).toHaveLength(1);
+  });
+});

@@ -36,6 +36,8 @@ pnpm build
 pnpm format              # Prettier write; CI runs format:check
 pnpm check:secrets       # secret scan of committable files (CI also scans the built bundle)
 pnpm db:check --role reader|publisher   # connection + privilege check (via op run)
+pnpm kill-switch --date <live day> --round 2 --reason "…"   # replace a live round; dry run unless --apply
+pnpm spares --approved <file> --dry-run   # set approved rounds aside for the kill switch
 pnpm publish-days --bank <dir> --dry-run   # publish today..today+3 to Postgres (docs/hosting.md)
 ```
 

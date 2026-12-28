@@ -79,7 +79,7 @@ op read "op://Private/fibble-neon-publisher/connection string" \
 - **What it enforces:**
   - Every day must pass the schema and the banned-topic filter, and must not be a sample.
   - One invalid day stops the whole run before any write.
-  - A day that's already live is never changed; the kill switch is a separate, later tool.
+  - A day that's already live is never changed; use the kill switch (below).
 
 ## Problem reports
 
@@ -91,6 +91,23 @@ SELECT date, round, card + 1 AS card, reason, count(*) AS reports, max(created_a
 FROM reports GROUP BY date, round, card, reason, statement
 ORDER BY latest DESC LIMIT 50;
 ```
+
+## Kill switch: replacing a live round
+
+When a report is confirmed, swap that round for an approved spare in the same category
+([ADR 0015](adr/0015-kill-switch.md)). Run it from `fibble-content`:
+
+```bash
+pnpm kill-switch --date 2027-01-15 --round 2 --reason "lie is true"                      # dry run
+pnpm kill-switch --date 2027-01-15 --round 2 --reason "lie is true" --spare <id> --apply # swap
+```
+
+The dry run shows the live round and the proposed spare, and prints the `--spare` id. After
+`--apply` the new round is live at once. Then commit `bank/`, `spares/` and `review-log/`.
+
+Keep at least two spares per category. `pnpm spares` counts the usable ones, and
+`pnpm spares --approved out/approved.jsonl` sets approved rounds aside; run it before
+`build-days`.
 
 ## Smoke test (sample days)
 

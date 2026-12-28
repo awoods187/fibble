@@ -51,6 +51,12 @@ describe('POST /api/report', () => {
     }
   });
 
+  it('ignores a report about cards that were already replaced', async () => {
+    const { stored, post } = setup();
+    expect((await post({ ...REPORT, fingerprint: '00000000' })).status).toBe(201);
+    expect(stored).toEqual([]);
+  });
+
   it.each([
     { ...REPORT, round: 0 },
     { ...REPORT, round: 6 },

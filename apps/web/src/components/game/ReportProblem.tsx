@@ -10,10 +10,12 @@ interface Props {
   round: number;
   card: LieIndex;
   isLie: boolean;
+  /** Which cards were shown, in case the round is replaced. */
+  fingerprint: string;
 }
 
 /** "Report a problem" on a revealed card (PRD F11): pick a reason and it's sent. */
-export function ReportProblem({ date, round, card, isLie }: Props) {
+export function ReportProblem({ date, round, card, isLie, fingerprint }: Props) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const doneRef = useRef<HTMLParagraphElement>(null);
@@ -28,7 +30,7 @@ export function ReportProblem({ date, round, card, isLie }: Props) {
     if (status === 'sending') return;
     setStatus('sending');
     try {
-      await submitReport({ date, round, card, reason });
+      await submitReport({ date, round, card, reason, fingerprint });
       setStatus('sent');
     } catch {
       setStatus('failed');

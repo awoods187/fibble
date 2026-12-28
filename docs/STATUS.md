@@ -34,6 +34,7 @@ Next: and the first real days (a paid batch plus Andy's review).
 | 7. Human review        | ✅       | `pnpm review page`, then `pnpm review apply`                        | [0013](adr/0013-content-to-bank.md)                      |
 | Day assembly           | ✅       | `pnpm build-days`                                                   | [0013](adr/0013-content-to-bank.md)                      |
 | Publish                | ✅       | `pnpm publish-days`                                                 | [0012](adr/0012-hosting-vercel-neon.md)                  |
+| Kill switch            | ✅       | `pnpm kill-switch`, with `pnpm spares` to set spares aside          | [0015](adr/0015-kill-switch.md)                          |
 | Content filter         | ✅       | runs inside stages 2, 3 and the rating page                         | [0010](adr/0010-hard-content-filter.md)                  |
 
 ## Measurements so far

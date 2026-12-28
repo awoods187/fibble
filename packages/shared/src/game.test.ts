@@ -15,6 +15,7 @@ import {
   newGame,
   nextRound,
   previousDate,
+  reconcile,
   recordCompletion,
   roundOutcomes,
   roundTimes,
@@ -27,7 +28,8 @@ import {
   type MarkResult,
   unmarkTruth,
 } from './game';
-import type { AnswerResult, LieIndex } from './schema';
+import { roundFingerprint } from './fingerprint';
+import type { AnswerResult, LieIndex, PublicRound } from './schema';
 
 const ok = (r: MarkResult): GameState => {
   if (!r.ok) throw new Error(`expected ok, got ${r.reason}`);
@@ -176,5 +178,49 @@ describe('local time', () => {
     expect(formatCountdown((3 * 3600 + 4 * 60 + 5) * 1000)).toBe('3h 04m 05s');
     expect(formatCountdown(-5)).toBe('0h 00m 00s');
     expect(formatDuration(65_400)).toBe('1:05');
+  });
+});
+
+describe('replaced rounds (kill switch)', () => {
+  const round = (n: number, text: string): PublicRound => ({
+    round: n,
+    category: 'History',
+    difficulty: 1,
+    statements: ['a', 'b', 'c'].map((x) => ({ text: text + x })),
+  });
+  const before = [1, 2, 3, 4, 5].map((n) => round(n, `old${n}`));
+  const swap = (n: number) => before.map((r, i) => (i === n ? round(n + 1, 'new') : r));
+  const start = (s: GameState, n: number) => startRound(s, n, 1, roundFingerprint(before[n]!));
+  const answered = (s: GameState, n: number) =>
+    applyResult(ok(chooseLie(start(s, n), n, 0, 2)), n, result(n + 1, 0, 0));
+  const first = answered(newGame('2026-11-24', 1), 0);
+
+  it('fingerprints the cards, in order', () => {
+    expect(roundFingerprint(before[0]!)).toMatch(/^[0-9a-f]{8}$/);
+    expect(roundFingerprint(round(9, 'old1'))).toBe(roundFingerprint(before[0]!));
+    const flipped = { statements: [...before[0]!.statements].reverse() };
+    expect(roundFingerprint(flipped)).not.toBe(roundFingerprint(before[0]!));
+  });
+
+  it('changes nothing when the rounds are the same, or an unseen round was replaced', () => {
+    expect(reconcile(first, before)).toEqual({ state: first, restarted: false });
+    expect(reconcile(first, swap(3))).toEqual({ state: first, restarted: false });
+  });
+
+  it('restarts an unanswered round, even one locked in but not graded', () => {
+    const s = ok(chooseLie(start(nextRound(first), 1), 1, 2, 5));
+    const r = reconcile(s, swap(1));
+    expect(r.restarted).toBe(true);
+    expect(r.state.current).toBe(1);
+    expect(r.state.rounds[1]).toEqual({ truths: [], order: [0, 1, 2] });
+    expect(score(r.state)).toBe(1);
+  });
+
+  it('keeps an answered round and its point, and skips its reveal', () => {
+    const r = reconcile(first, swap(0));
+    expect(r.restarted).toBe(false);
+    expect(r.state.current).toBe(1);
+    expect(score(r.state)).toBe(1);
+    expect(GameStateSchema.safeParse(r.state).success).toBe(true);
   });
 });

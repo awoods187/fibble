@@ -4,6 +4,7 @@ import {
   isDateArchived,
   isDateReleased,
   isValidDateString,
+  roundFingerprint,
   ROUNDS_PER_PUZZLE,
   toPublicPuzzle,
   type Puzzle,
@@ -91,5 +92,10 @@ export async function handleAnswer(
   if (!lookup.ok) return json({ error: lookup.error }, lookup.status);
   const target = lookup.puzzle.rounds[round - 1];
   if (!target) return json({ error: 'No such round' }, 404);
+  // The kill switch replaced this round while the player had the old cards open (ADR 0015).
+  const seen = parsed.data.fingerprint;
+  if (seen && seen !== roundFingerprint(target)) {
+    return json({ error: 'This round was replaced' }, 409);
+  }
   return json(buildAnswerResult(target, round, parsed.data.choice));
 }

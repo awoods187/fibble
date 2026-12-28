@@ -13,6 +13,7 @@ import {
   roundTimes,
   score,
   type Stats,
+  wasReplaced,
 } from '@fibble/shared';
 import { useState } from 'react';
 import { Countdown } from './Countdown';
@@ -157,8 +158,11 @@ export function Results({ puzzle, game, stats, today }: Props) {
           Today you learned
         </h3>
         <ul className="flex flex-col gap-3">
-          {puzzle.rounds.flatMap((r, ri) =>
-            (game.rounds[ri]?.result?.truths ?? []).map((t) => (
+          {puzzle.rounds.flatMap((r, ri) => {
+            const play = game.rounds[ri];
+            // A replaced round's cards are gone, and may have been wrong: leave them out.
+            if (!play || wasReplaced(play, r)) return [];
+            return (play.result?.truths ?? []).map((t) => (
               <li
                 key={`${ri}-${t.index}`}
                 className="rounded-xl border border-border bg-surface p-4 text-sm"
@@ -182,8 +186,8 @@ export function Results({ puzzle, game, stats, today }: Props) {
                   Authors
                 </a>
               </li>
-            )),
-          )}
+            ));
+          })}
         </ul>
       </section>
     </section>

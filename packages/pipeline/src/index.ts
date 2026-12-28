@@ -33,6 +33,8 @@ export * from './review/schemas';
 export * from './review/review';
 export * from './review/page';
 export * from './days/build';
+export * from './kill-switch/swap';
+export * from './kill-switch/run';
 export { harvest } from './stages/harvest';
 export { reword } from './stages/reword';
 export { generateLies } from './stages/generate-lies';

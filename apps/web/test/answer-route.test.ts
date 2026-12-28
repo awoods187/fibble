@@ -1,4 +1,4 @@
-import { AnswerResultSchema } from '@fibble/shared';
+import { AnswerResultSchema, roundFingerprint } from '@fibble/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/puzzle/[date]/round/[n]/answer/route';
 import { exampleSource } from './helpers';
@@ -40,6 +40,15 @@ describe('POST /api/puzzle/[date]/round/[n]/answer', () => {
     const truth = ([0, 1, 2] as const).find((i) => i !== lieIndex)!;
     const body = await (await post('2026-11-24', '3', { choice: truth })).json();
     expect(body).toMatchObject({ round: 3, correct: false, lieIndex });
+  });
+
+  it('grades the cards the player saw, and gives 409 if the round was replaced', async () => {
+    const puzzle = (await exampleSource().getPuzzle('2026-11-24'))!;
+    const fingerprint = roundFingerprint(puzzle.rounds[0]!);
+    expect((await post('2026-11-24', '1', { choice: 0, fingerprint })).status).toBe(200);
+    const stale = await post('2026-11-24', '1', { choice: 0, fingerprint: '00000000' });
+    expect([stale.status, await stale.json()]).toEqual([409, { error: 'This round was replaced' }]);
+    expect((await post('2026-11-24', '1', { choice: 0, fingerprint: 'zz' })).status).toBe(400);
   });
 
   it('refuses a future date with 404', async () => {

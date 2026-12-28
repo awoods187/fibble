@@ -28,7 +28,9 @@
     "db:check": "pnpm --filter @fibble/db check",
     "publish-days": "pnpm --filter @fibble/pipeline publish-days",
     "review": "pnpm --filter @fibble/pipeline review",
-    "build-days": "pnpm --filter @fibble/pipeline build-days"
+    "build-days": "pnpm --filter @fibble/pipeline build-days",
+    "spares": "pnpm --filter @fibble/pipeline spares",
+    "kill-switch": "pnpm --filter @fibble/pipeline kill-switch"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

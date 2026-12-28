@@ -54,6 +54,18 @@ export class PuzzleStore {
     return new Map(rows.map((r) => [asDateString(r.date), r.puzzle]));
   }
 
+  /**
+   * Replace a stored day, but only if it's still exactly `expected` (jsonb equality ignores key
+   * order). Returns false if it changed or is gone. For the kill switch; publisher role.
+   */
+  async replaceDay(date: string, expected: unknown, next: Puzzle): Promise<boolean> {
+    const rows = await this.sql`
+      UPDATE puzzles SET puzzle = ${JSON.stringify(next)}::jsonb, updated_at = now()
+      WHERE date = ${date}::date AND puzzle = ${JSON.stringify(expected)}::jsonb
+      RETURNING date::text AS date`;
+    return rows.length === 1;
+  }
+
   /** Insert or replace one day. Needs the publisher role. */
   async upsert(day: StoredDay): Promise<void> {
     await this.sql`
