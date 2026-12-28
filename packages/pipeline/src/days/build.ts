@@ -33,6 +33,11 @@ export interface BuildInput {
   usedArticles: Set<string>;
   /** Every statement already in bank/, for the similarity check. */
   bankTexts?: string[];
+  /**
+   * Rounds set aside for the kill switch (ADR 0015): never built into a day, and neither is a
+   * round that repeats their articles or statements, which would make the spare unusable.
+   */
+  spares?: ApprovedRound[];
   /** Fibble #1's date (default LAUNCH_DATE). No day before it is built. */
   launchDate?: string;
   /** First date to fill (default: the day after the last bank day, or today, never before launch). */
@@ -108,6 +113,16 @@ export function buildDays(input: BuildInput): BuildResult {
     r.round.statements.find((s) => seenTexts.some((t) => tooSimilar(s.text, t)));
   const queues = new Map<Category, ApprovedRound[]>(CATEGORIES.map((c) => [c.name, []]));
   const leftover: BuildResult['leftover'] = [];
+  const spares = input.spares ?? [];
+  const spareProblem = (r: ApprovedRound): string | undefined => {
+    if (spares.some((s) => s.roundId === r.roundId)) return 'set aside as a spare';
+    const clash = spares.some(
+      (s) =>
+        s.sourceTitles.some((t) => r.sourceTitles.includes(t)) ||
+        s.round.statements.some((a) => r.round.statements.some((b) => tooSimilar(a.text, b.text))),
+    );
+    return clash ? 'repeats a spare' : undefined;
+  };
   for (const r of input.approved) {
     if (r.sourceTitles.some((t) => used.has(t))) {
       leftover.push({
@@ -123,6 +138,11 @@ export function buildDays(input: BuildInput): BuildResult {
         category: r.round.category,
         reason: 'a statement is too similar to one in the bank',
       });
+      continue;
+    }
+    const reserved = spareProblem(r);
+    if (reserved) {
+      leftover.push({ roundId: r.roundId, category: r.round.category, reason: reserved });
       continue;
     }
     queues.get(r.round.category)?.push(r);

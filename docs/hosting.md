@@ -106,8 +106,9 @@ The dry run shows the live round and the proposed spare, and prints the `--spare
 `--apply` the new round is live at once. Then commit `bank/`, `spares/` and `review-log/`.
 
 Keep at least two spares per category. `pnpm spares` counts the usable ones, and
-`pnpm spares --approved out/approved.jsonl` sets approved rounds aside; run it before
-`build-days`.
+`pnpm spares --approved out/approved.jsonl` sets approved rounds aside. Run it before
+`build-days`, which leaves spares out of the days it builds. Each spare per category costs up to
+one day of puzzles, so use `--per-category 1` for a small batch.
 
 ## Smoke test (sample days)
 

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CATEGORIES, PuzzleSchema, type Round } from '@fibble/shared';
 import { describe, expect, it } from 'vitest';
+import { countSpares } from '../kill-switch/swap';
 import type { ApprovedRound } from '../review/schemas';
 import { balancedLieIndexes, buildDays, moveLie, nextDates } from './build';
 
@@ -69,6 +70,26 @@ const input = (over: Partial<Parameters<typeof buildDays>[0]> = {}) =>
   }) as Parameters<typeof buildDays>[0];
 
 describe('buildDays', () => {
+  it('never builds a spare into a day, nor a round that would make a spare unusable', () => {
+    const spares = CATEGORIES.map((_, c) => approved(0, c));
+    const sameArticle = approved(1, 0);
+    sameArticle.sourceTitles = [...spares[0]!.sourceTitles];
+    const pool = ALL.map((r) => (r.roundId === sameArticle.roundId ? sameArticle : r));
+    const { days, leftover } = buildDays(input({ approved: pool, spares }));
+    // Three rounds per category: one is the spare, and History loses another to the clash.
+    expect(days).toHaveLength(1);
+    const used = days.flatMap((d) => d.roundIds);
+    expect(used.filter((id) => spares.some((s) => s.roundId === id))).toEqual([]);
+    expect(used).not.toContain(sameArticle.roundId);
+    expect(leftover.filter((l) => l.reason === 'set aside as a spare')).toHaveLength(5);
+    expect(leftover).toContainEqual(
+      expect.objectContaining({ roundId: sameArticle.roundId, reason: 'repeats a spare' }),
+    );
+    // Every spare is still usable next to the days that were built.
+    const bank = days.map((d) => d.puzzle);
+    expect([...countSpares(spares, bank).values()]).toEqual([1, 1, 1, 1, 1]);
+  });
+
   it('builds full days in the fixed category order, today first, numbered from launch', () => {
     const { days, stoppedBecause } = buildDays(input());
     expect(days).toHaveLength(3);

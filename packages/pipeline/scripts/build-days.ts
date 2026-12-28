@@ -7,6 +7,7 @@
  * Options:
  *   --approved  approved rounds from `pnpm review apply` (required)
  *   --bank      the bank folder of YYYY-MM-DD.json days (required)
+ *   --spares    rounds set aside for the kill switch; never built into a day (default: spares)
  *   --count     at most this many days (default 7)
  *   --start     first date to fill (default: the day after the last bank day, or today; never
  *               before the launch date: Fibble #1 is LAUNCH_DATE in @fibble/shared)
@@ -24,6 +25,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { buildDays } from '../src/days/build';
+import { readSpares } from '../src/kill-switch/run';
 import { ApprovedRoundSchema } from '../src/review/schemas';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -31,6 +33,7 @@ const { values } = parseArgs({
   options: {
     approved: { type: 'string' },
     bank: { type: 'string' },
+    spares: { type: 'string', default: 'spares' },
     count: { type: 'string', default: '7' },
     start: { type: 'string' },
     seed: { type: 'string' },
@@ -41,6 +44,7 @@ const { values } = parseArgs({
 const Args = z.object({
   approved: z.string().min(1),
   bank: z.string().min(1),
+  spares: z.string().min(1),
   count: z.coerce.number().int().min(1).max(60),
   start: z
     .string()
@@ -87,7 +91,9 @@ for (const f of await readdir(bankDir)) {
   }
 }
 
+const spares = (await readSpares(resolve(base, args.spares))).map((s) => s.spare);
 const result = buildDays({
+  spares,
   approved,
   existingDates,
   usedArticles,
@@ -101,6 +107,7 @@ const result = buildDays({
 console.log(
   `${args['dry-run'] ? 'DRY RUN: ' : ''}${result.days.length} day(s) from ${approved.length} approved round(s); ${result.stoppedBecause}`,
 );
+console.log(`  keeping ${spares.length} spare(s) back`);
 for (const d of result.days) {
   const positions = d.puzzle.rounds.map((r) => r.lieIndex + 1).join('');
   console.log(`  ${d.puzzle.date}  #${d.puzzle.puzzleNumber}  lie cards ${positions}`);
