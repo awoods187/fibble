@@ -31,6 +31,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { describePlan, planEras } from '../src/generate/eras';
+import { describeRegions, planRegions } from '../src/generate/places';
 import {
   avoidList,
   DEFAULT_LIE_COUNT,
@@ -127,6 +128,11 @@ if (args['dry-run']) {
   );
   const first = pairs[0];
   if (first) {
+    const pool = pairs
+      .flat()
+      .filter((t) => t.category === first[0].category)
+      .map((t) => t.text);
+    const seed = `${first[0].candidateId}|${first[1].candidateId}`;
     console.log(
       '\n--- user (first pair) ---\n' +
         render(prompt.user, {
@@ -135,13 +141,8 @@ if (args['dry-run']) {
           truth_2: first[1].text,
           count: String(args.count),
           avoid: avoidList([]),
-          time_frames: describePlan(
-            planEras(
-              pairs.flat().flatMap((t) => (t.category === first[0].category ? [t.text] : [])),
-              args.count,
-              `${first[0].candidateId}|${first[1].candidateId}`,
-            ),
-          ),
+          time_frames: describePlan(planEras(pool, args.count, seed)),
+          places: describeRegions(planRegions(pool, args.count, seed)),
         }),
     );
   }
@@ -190,7 +191,7 @@ const { records: newRecords, notStarted } = await generateForPairs(
     prompt,
     budget,
     count: args.count,
-    eraTruths: pairs.flat(),
+    planTruths: pairs.flat(),
     alreadyUsed: keptRecords.flatMap((r) => r.accepted.map((l) => l.text)),
     onRecord: (r) => appendFileSync(outFile, jsonl([r])),
   },

@@ -40,14 +40,16 @@ export const hasVagueDecade = (text: string) => DECADE.test(text);
 const draw = (key: string) =>
   parseInt(createHash('sha256').update(key).digest('hex').slice(0, 8), 16) / 0x1_0000_0000;
 
-/** `count` time frames, each drawn independently from how the truths are dated. */
-export function planEras(truthTexts: string[], count: number, seed: string): Era[] {
-  const pool = truthTexts.map(eraOf);
-  return Array.from(
+/** `count` of the texts, each drawn independently ('' when there are none). */
+export const drawTexts = (texts: string[], count: number, seed: string): string[] =>
+  Array.from(
     { length: count },
-    (_, i) => pool[Math.floor(draw(`${seed}:${i}`) * pool.length)] ?? 'undated',
+    (_, i) => texts[Math.floor(draw(`${seed}:${i}`) * texts.length)] ?? '',
   );
-}
+
+/** `count` time frames, each drawn from how the truths are dated. */
+export const planEras = (truthTexts: string[], count: number, seed: string): Era[] =>
+  drawTexts(truthTexts, count, seed).map(eraOf);
 
 const ERA_INSTRUCTIONS: Record<Era, string> = {
   undated: 'no year, decade or century at all',
@@ -59,22 +61,3 @@ const ERA_INSTRUCTIONS: Record<Era, string> = {
 /** The plan as the prompt shows it, one line per lie. */
 export const describePlan = (plan: Era[]) =>
   plan.map((era, i) => `- Lie ${i + 1}: ${ERA_INSTRUCTIONS[era]}`).join('\n');
-
-export interface DatedRound {
-  lieIndex: number;
-  statements: string[];
-}
-
-/**
- * How often a player finds the lie by always picking a card from one era (guessing among ties,
- * and among all cards when none match). Chance is 1/3; well above it, dates give the lie away.
- */
-export function eraTell(rounds: DatedRound[], era: Era): number {
-  if (!rounds.length) return 0;
-  const total = rounds.reduce((sum, { lieIndex, statements }) => {
-    const matching = statements.flatMap((s, i) => (eraOf(s) === era ? [i] : []));
-    const pool = matching.length ? matching : statements.map((_, i) => i);
-    return sum + (pool.includes(lieIndex) ? 1 / pool.length : 0);
-  }, 0);
-  return total / rounds.length;
-}

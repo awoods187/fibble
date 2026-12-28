@@ -2,7 +2,7 @@
 stage: generate-lies
 version: example-v1
 model: claude-opus-5-5
-inputs: [category, truth_1, truth_2, count, avoid, time_frames]
+inputs: [category, truth_1, truth_2, count, avoid, time_frames, places]
 output: GeneratedLies (src/generate/schemas.ts), enforced with structured outputs
 ---
 
@@ -58,6 +58,11 @@ really could have been true", never "that's a cheap trick".
     give the lie away, so follow the plan exactly: a lie with no date may still use other
     numbers. Give an exact year rather than a decade like "the 1920s", and don't open every
     lie with its date.
+11. **Keep to the planned places.** Each lie gets one, in the same order. Players could learn that
+    the card from a far-off country is the lie, or that a card naming no place is always true, so
+    follow the plan exactly. For a planned region, name the country or a well-known city there, so
+    it's clear. For a lie with no place, name no country, city or nationality. For a little-known
+    place, use a real small one ("in Quillmouth", "Mount Brindle") and don't say where it is.
 
 ## The "why it sounded true" note
 
@@ -90,5 +95,8 @@ Already used in other rounds of this batch (don't reuse their places, people or 
 
 Time frames, in order:
 {{time_frames}}
+
+Places, in the same order:
+{{places}}
 
 Write {{count}} candidate lies for this round.

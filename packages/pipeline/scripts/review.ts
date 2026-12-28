@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util';
 import type { z } from 'zod';
 import { CandidateRoundSchema } from '../src/assemble/schemas';
 import { GenerationRecordSchema } from '../src/generate/schemas';
+import { describeTells } from '../src/generate/tells';
 import { buildReviewPage } from '../src/review/page';
 import { applyDecisions, buildReviewItems, reviewSetIdFor } from '../src/review/review';
 import { ReviewDecisionsSchema } from '../src/review/schemas';
@@ -68,6 +69,8 @@ if (mode === 'page') {
   for (const i of items) byCategory[i.category] = (byCategory[i.category] ?? 0) + 1;
   console.log(`✓ ${items.length} round(s) to review, set ${setId}`);
   console.log(`  by category: ${JSON.stringify(byCategory)}`);
+  // Measured here too: assemble often runs one category at a time, too few rounds to show a tell.
+  for (const line of describeTells(rounds.map((r) => r.round))) console.log(`  ${line}`);
   console.log(`  page: ${out}  ← open this in a browser`);
 } else if (mode === 'apply') {
   const decisions = ReviewDecisionsSchema.parse(

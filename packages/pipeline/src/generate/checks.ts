@@ -3,6 +3,7 @@ import { describeSensitive, findSensitive } from '../content/sensitive';
 import { HEDGING_PATTERN, longestSharedRun, words } from '../reword/checks';
 import type { RewordedTruth } from '../types';
 import { type Era, eraOf, hasVagueDecade } from './eras';
+import { type Region, regionOf } from './places';
 import type { GeneratedLie, LieRejectionReason } from './schemas';
 
 /**
@@ -121,6 +122,14 @@ export function checkEra(
   if (hasVagueDecade(text) && !truths.some((t) => hasVagueDecade(t.text)))
     failures.push({ reason: 'vague-decade', detail: 'Names a round decade; neither truth does' });
   return failures;
+}
+
+/** The lie keeps to its planned region, so places don't give it away (ADR 0018). */
+export function checkRegion(text: string, planned: Region): LieCheckFailure[] {
+  const region = regionOf(text);
+  return region === planned
+    ? []
+    : [{ reason: 'region-mismatch', detail: `Lie is ${region}; the plan was ${planned}` }];
 }
 
 /** Indexes of lies that are near-duplicates of an earlier lie in the list. */
