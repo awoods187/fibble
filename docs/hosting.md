@@ -107,6 +107,22 @@ Anonymous counts go to PostHog through our own `/api/event`
    and redeploy. Never use a personal API key (`phx_`), which can read the project.
 4. Play today's puzzle on the live site and check that events appear in PostHog's **Activity** view.
 
+If nothing appears after a few minutes, find out which half is broken. PostHog answers "Ok" even to
+a wrong key, so neither the site nor its logs will show an error.
+
+- **Is the key in the running site?** This sends nothing: 404 means yes, and 202 means `POSTHOG_KEY`
+  is missing or was added after the last deploy.
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' https://<your-app>.vercel.app/api/event \
+    -H 'content-type: application/json' -d '{"event":"source_opened","date":"2030-01-01"}'
+  ```
+- **Is it the right key?** Copy the project API key in PostHog, then run this. 200 means the key
+  works, so paste that same value into Vercel and redeploy; 401 means PostHog doesn't know it.
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' 'https://us.i.posthog.com/flags?v=2' \
+    -H 'content-type: application/json' -d "{\"api_key\":\"$(pbpaste)\",\"distinct_id\":\"setup\"}"
+  ```
+
 | Event            | Sent when                           | Properties besides `puzzle` and `date`     |
 | ---------------- | ----------------------------------- | ------------------------------------------ |
 | `day_started`    | Round 1 first shows                 | `newPlayer`, `fromShare`, `daysSinceFirst` |
