@@ -2,38 +2,71 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PuzzleStore } from '@fibble/db';
-import { type Puzzle, PuzzleSchema } from '@fibble/shared';
+import { type Puzzle, PuzzleSchema, type Round, RoundSchema } from '@fibble/shared';
+import { z } from 'zod';
 import { canonical } from '../publish/plan';
 import { type ApprovedRound, ApprovedRoundSchema } from '../review/schemas';
 import { planSwap, type SwapPlan } from './swap';
 
-/** Every JSON file in a folder, sorted by name; none if the folder doesn't exist. */
-async function readJsonFolder(dir: string): Promise<{ file: string; value: unknown }[]> {
-  if (!existsSync(dir)) return [];
-  const names = (await readdir(dir)).filter((f) => f.endsWith('.json')).sort();
-  return Promise.all(
-    names.map(async (f) => ({
-      file: join(dir, f),
-      value: JSON.parse(await readFile(join(dir, f), 'utf8')) as unknown,
-    })),
-  );
+interface Folder<T> {
+  items: { file: string; value: T }[];
+  /** Files that couldn't be read, with why. */
+  bad: string[];
 }
 
-export async function readSpares(dir: string): Promise<{ file: string; spare: ApprovedRound }[]> {
-  return (await readJsonFolder(dir)).map(({ file, value }) => {
-    const parsed = ApprovedRoundSchema.safeParse(value);
-    if (!parsed.success) throw new Error(`${file} is not an approved round`);
-    return { file, spare: parsed.data };
-  });
+/** Every JSON file in a folder that `pick` accepts, sorted by name; unreadable ones are listed. */
+async function readFolder<T>(
+  dir: string,
+  schema: z.ZodType<T>,
+  what: string,
+  pick = (name: string) => name.endsWith('.json'),
+): Promise<Folder<T>> {
+  const out: Folder<T> = { items: [], bad: [] };
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return { items: [], bad: [`${dir} can't be read as a folder`] };
+  }
+  for (const name of names.filter(pick).sort()) {
+    const file = join(dir, name);
+    try {
+      const parsed = schema.safeParse(JSON.parse(await readFile(file, 'utf8')));
+      if (parsed.success) out.items.push({ file, value: parsed.data });
+      else out.bad.push(`${file} is not ${what}`);
+    } catch {
+      out.bad.push(`${file} can't be read as JSON`);
+    }
+  }
+  return out;
 }
 
-export async function readBank(dir: string): Promise<Puzzle[]> {
-  return (await readJsonFolder(dir)).map(({ file, value }) => {
-    const parsed = PuzzleSchema.safeParse(value);
-    if (!parsed.success) throw new Error(`${file} fails the puzzle schema`);
-    return parsed.data;
-  });
+const loadBank = (dir: string) => readFolder(dir, PuzzleSchema, 'a valid puzzle day');
+/** A missing spares or review-log folder is just empty; a missing bank is a wrong path. */
+const loadSpares = async (dir: string): Promise<Folder<ApprovedRound>> =>
+  existsSync(dir)
+    ? readFolder(dir, ApprovedRoundSchema, 'an approved round')
+    : { items: [], bad: [] };
+
+/** The part of a swap's log entry that later runs read back. */
+const SwapLogSchema = z.object({ removed: RoundSchema });
+const loadRemoved = async (dir: string): Promise<Folder<{ removed: Round }>> =>
+  existsSync(dir)
+    ? readFolder(dir, SwapLogSchema, 'a swap record', (n) => /^swap-.*\.json$/.test(n))
+    : { items: [], bad: [] };
+
+/** For building and stocking up, which can wait: stop at the first unreadable file. */
+function strict<T>(folder: Folder<T>): Folder<T>['items'] {
+  if (folder.bad.length) throw new Error(folder.bad.join('\n'));
+  return folder.items;
 }
+export const readBank = async (dir: string): Promise<Puzzle[]> =>
+  strict(await loadBank(dir)).map((i) => i.value);
+export const readSpares = async (dir: string): Promise<{ file: string; spare: ApprovedRound }[]> =>
+  strict(await loadSpares(dir)).map((i) => ({ file: i.file, spare: i.value }));
+/** Rounds the kill switch pulled from live days, from the review log. */
+export const readRemovedRounds = async (dir: string): Promise<Round[]> =>
+  strict(await loadRemoved(dir)).map((i) => i.value.removed);
 
 export interface KillSwitchOptions {
   store: Pick<PuzzleStore, 'getDays' | 'replaceDay'>;
@@ -50,10 +83,18 @@ export interface KillSwitchOptions {
 }
 
 export type KillSwitchResult =
-  | { status: 'refused'; reason: string }
-  | { status: 'planned'; plan: SwapPlan & { ok: true } }
+  | { status: 'refused'; reason: string; notices: string[] }
+  | { status: 'planned'; plan: SwapPlan & { ok: true }; notices: string[] }
+  /** The database failed and can't be read back, so nobody knows whether the swap is live. */
+  | { status: 'unknown'; plan: SwapPlan & { ok: true }; notices: string[] }
   /** Live. `warnings` lists any local record that still needs fixing by hand. */
-  | { status: 'swapped'; plan: SwapPlan & { ok: true }; logFile: string; warnings: string[] };
+  | {
+      status: 'swapped';
+      plan: SwapPlan & { ok: true };
+      logFile: string;
+      warnings: string[];
+      notices: string[];
+    };
 
 /**
  * Replace one live round. The database goes first, because that's what players see; it's
@@ -61,11 +102,22 @@ export type KillSwitchResult =
  * bank file, the used spare and the review log.
  */
 export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchResult> {
-  const [spares, bank, days] = await Promise.all([
-    readSpares(o.sparesDir),
-    readBank(o.bankDir),
+  const notices: string[] = [];
+  const refused = (reason: string): KillSwitchResult => ({ status: 'refused', reason, notices });
+  if (!existsSync(o.bankDir)) return refused(`there is no bank folder at ${o.bankDir}`);
+  const [spareFolder, bankFolder, removedFolder, days] = await Promise.all([
+    loadSpares(o.sparesDir),
+    loadBank(o.bankDir),
+    loadRemoved(o.logDir),
     o.store.getDays([o.date]),
   ]);
+  // An unrelated broken file must not keep a wrong round live: carry on without it, and say so.
+  for (const bad of [...spareFolder.bad, ...bankFolder.bad, ...removedFolder.bad]) {
+    notices.push(`skipped, so not checked for repeats: ${bad}`);
+  }
+  if (!existsSync(o.logDir)) notices.push(`there is no review log at ${o.logDir} yet`);
+  const spares = spareFolder.items.map((i) => ({ file: i.file, spare: i.value }));
+  const bank = bankFolder.items.map((i) => i.value);
   const stored = days.get(o.date);
   const plan = planSwap({
     date: o.date,
@@ -73,16 +125,31 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
     stored,
     spares: spares.map((s) => s.spare),
     bank,
+    removed: removedFolder.items.map((i) => i.value.removed),
     spareId: o.spareId,
     now: o.now,
   });
-  if (!plan.ok) return { status: 'refused', reason: plan.reason };
-  if (!o.apply) return { status: 'planned', plan };
-  if (!o.spareId) return { status: 'refused', reason: 'name the spare to use when applying' };
+  if (!plan.ok) return refused(plan.reason);
+  notices.push(...plan.notices);
+  if (!o.apply) return { status: 'planned', plan, notices };
+  if (!o.spareId) return refused('name the spare to use when applying');
 
-  if (!(await o.store.replaceDay(o.date, stored, plan.puzzle))) {
-    return { status: 'refused', reason: `${o.date} changed while this ran: do a new dry run` };
+  let replaced: boolean;
+  try {
+    replaced = await o.store.replaceDay(o.date, stored, plan.puzzle);
+  } catch {
+    // The write may have gone through with only its reply lost: look before deciding.
+    try {
+      const now = (await o.store.getDays([o.date])).get(o.date);
+      if (canonical(now) === canonical(stored)) {
+        return refused('the database refused or dropped the write; try again');
+      }
+      replaced = canonical(now) === canonical(plan.puzzle);
+    } catch {
+      return { status: 'unknown', plan, notices };
+    }
   }
+  if (!replaced) return refused(`${o.date} changed while this ran: do a new dry run`);
 
   // The swap is live. Nothing below may throw it away, so problems become warnings.
   const warnings: string[] = [];
@@ -110,7 +177,7 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
   await attempt('bank file not updated', async () => {
     const file = join(o.bankDir, `${o.date}.json`);
     const banked = bank.find((p) => p.date === o.date);
-    if (!banked) throw new Error(`${file} doesn't exist`);
+    if (!banked) throw new Error(`${file} is missing or can't be read`);
     if (canonical(banked) !== canonical(stored)) {
       throw new Error(`${file} already differed from the live day`);
     }
@@ -123,5 +190,5 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
       if (used) await rm(used.file);
     });
   }
-  return { status: 'swapped', plan, logFile, warnings };
+  return { status: 'swapped', plan, logFile, warnings, notices };
 }

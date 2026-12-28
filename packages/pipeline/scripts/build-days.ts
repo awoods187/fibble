@@ -12,7 +12,8 @@
  *   --start     first date to fill (default: the day after the last bank day, or today; never
  *               before the launch date: Fibble #1 is LAUNCH_DATE in @fibble/shared)
  *   --seed      lie-position shuffle seed (default: today's date)
- *   --log       review-log folder for the day-to-round mapping (default: none)
+ *   --log       review-log folder: records the day-to-round mapping, and lists the rounds the
+ *               kill switch removed, which are never used again (default: none)
  *   --dry-run   print the plan; write nothing
  *
  * One round per category in the fixed order; never overwrites a day; never reuses a
@@ -25,7 +26,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { buildDays } from '../src/days/build';
-import { readSpares } from '../src/kill-switch/run';
+import { readRemovedRounds, readSpares } from '../src/kill-switch/run';
 import { ApprovedRoundSchema } from '../src/review/schemas';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -92,7 +93,12 @@ for (const f of await readdir(bankDir)) {
 }
 
 const spares = (await readSpares(resolve(base, args.spares))).map((s) => s.spare);
+const removed = args.log ? await readRemovedRounds(resolve(base, args.log)) : [];
+if (!args.log) {
+  console.error("! No --log: rounds the kill switch removed can't be recognised and left out.");
+}
 const result = buildDays({
+  removed,
   spares,
   approved,
   existingDates,
@@ -107,7 +113,9 @@ const result = buildDays({
 console.log(
   `${args['dry-run'] ? 'DRY RUN: ' : ''}${result.days.length} day(s) from ${approved.length} approved round(s); ${result.stoppedBecause}`,
 );
-console.log(`  keeping ${spares.length} spare(s) back`);
+console.log(
+  `  keeping ${spares.length} spare(s) back; ${removed.length} removed round(s) excluded`,
+);
 for (const d of result.days) {
   const positions = d.puzzle.rounds.map((r) => r.lieIndex + 1).join('');
   console.log(`  ${d.puzzle.date}  #${d.puzzle.puzzleNumber}  lie cards ${positions}`);

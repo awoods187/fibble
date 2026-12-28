@@ -16,7 +16,7 @@ have the old round open, or already have answered it.
 - **A dry run by default.** `--apply` also needs `--spare <id>`, so what goes live has been read.
 - **Spares are approved rounds** (`ApprovedRound`, with who approved them), one file each in
   `spares/`. `pnpm spares` sets them aside, and `build-days` never uses them. A spare is refused if it repeats an article or
-  statement from the bank or the live day, and the new day must pass the publisher's checks.
+  statement from the bank, the live day or a removed round, or is on a banned topic.
 - **The database is written first, and only if the day is unchanged since it was read.** Then the
   bank file is updated to match, the used spare is removed, and the review log records both
   rounds and the reason. A failure there is reported to fix by hand; the swap stays live.
@@ -27,6 +27,13 @@ have the old round open, or already have answered it.
   - Not answered yet: the new round, with a one-line note that it was replaced.
   - Already answered: the result and streak stand. The old cards are left out of "Today you
     learned".
+
+- **A removed round never comes back.** `build-days`, `pnpm spares` and the kill switch read the
+  removed rounds from the review log, and leave out anything repeating their articles or statements.
+- **Unrelated problems don't block a swap.** A broken file elsewhere, or a banned topic in one of
+  the day's other rounds, is reported and the swap goes on. The spare itself must be clean. A missing
+  bank folder stops it, because that means a wrong path.
+- **If the database fails mid-write,** the command reads the day back to see whether the swap is live.
 
 ## Consequences
 

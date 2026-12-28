@@ -76,6 +76,7 @@ const result = await runKillSwitch({
   now: new Date(),
 });
 
+for (const n of result.notices) console.error(`! ${n}`);
 if (result.status === 'refused') {
   console.error(`✗ Nothing changed: ${result.reason}`);
   process.exit(1);
@@ -83,6 +84,13 @@ if (result.status === 'refused') {
 const { plan } = result;
 show(`${args.date} round ${args.round} (${plan.before.category}), live now:`, plan.before);
 show(`Spare ${plan.spare.roundId}, approved by ${plan.spare.reviewedBy}:`, plan.spare.round);
+if (result.status === 'unknown') {
+  console.error(
+    '\n✗ The database connection failed, so the swap may or may not be live. Do a dry run when it is ' +
+      'back: if the spare is live, update bank/, spares/ and review-log/ by hand; if not, try again.',
+  );
+  process.exit(1);
+}
 if (result.status === 'planned') {
   console.log(`\nDRY RUN: nothing changed. ${plan.otherSpares} other usable spare(s).`);
   console.log(`To swap, run the same command with: --spare ${plan.spare.roundId} --apply`);
