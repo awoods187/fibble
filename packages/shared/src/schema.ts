@@ -136,8 +136,12 @@ export const PublicPuzzleSchema = z.strictObject({
 
 /* ---------- Answer endpoint ---------- */
 
+/** `roundFingerprint` of the cards the player saw, so a replaced round is noticed (ADR 0015). */
+export const FingerprintSchema = z.string().regex(/^[0-9a-f]{8}$/);
+
 export const AnswerRequestSchema = z.strictObject({
   choice: LieIndexSchema,
+  fingerprint: FingerprintSchema.optional(),
 });
 
 export const RevealedTruthSchema = z.strictObject({
@@ -168,6 +172,7 @@ export const ReportRequestSchema = z.strictObject({
   /** The reported card's index in the round. */
   card: LieIndexSchema,
   reason: ReportReasonSchema,
+  fingerprint: FingerprintSchema.optional(),
 });
 
 export type PuzzleDate = z.infer<typeof PuzzleDateSchema>;

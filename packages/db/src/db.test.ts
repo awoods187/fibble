@@ -58,6 +58,16 @@ describe('PuzzleStore', () => {
     expect(calls[0]?.values).toEqual(['2026-11-24', JSON.stringify(puzzle)]);
   });
 
+  it('replaces a day only if it is unchanged', async () => {
+    const puzzle = JSON.parse(await readFile(SAMPLE, 'utf8'));
+    const { sql, calls } = fakeSql([[{ date: '2026-11-24' }], []]);
+    const store = new PuzzleStore(sql);
+    expect(await store.replaceDay('2026-11-24', { old: 1 }, puzzle)).toBe(true);
+    expect(await store.replaceDay('2026-11-24', { old: 1 }, puzzle)).toBe(false);
+    expect(calls[0]?.text).toContain('WHERE date = $::date AND puzzle = $::jsonb');
+    expect(calls[0]?.values).toEqual([JSON.stringify(puzzle), '2026-11-24', '{"old":1}']);
+  });
+
   it('fetches several days at once, and nothing for an empty list', async () => {
     const { sql, calls } = fakeSql([[{ date: '2026-11-24', puzzle: { x: 1 } }]]);
     const store = new PuzzleStore(sql);

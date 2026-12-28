@@ -13,7 +13,9 @@ import {
   newGame,
   nextRound,
   type PublicPuzzle,
+  reconcile,
   recordCompletion,
+  roundFingerprint,
   ROUNDS_PER_PUZZLE,
   score,
   skipCard,
@@ -23,7 +25,7 @@ import {
 } from '@fibble/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RoundProgress } from '@/components/RoundProgress';
-import { fetchPuzzle, submitAnswer } from '@/lib/client/api';
+import { fetchPuzzle, RoundReplacedError, submitAnswer } from '@/lib/client/api';
 import { buzz } from '@/lib/client/haptics';
 import {
   isFirstVisit,
@@ -39,8 +41,10 @@ import { Reveal } from './Reveal';
 import { RoundPlay } from './RoundPlay';
 
 /** Start the clock on the round now showing, if it hasn't started yet. */
-const begin = (state: GameState): GameState =>
-  state.current < ROUNDS_PER_PUZZLE ? startRound(state, state.current, Date.now()) : state;
+const begin = (state: GameState, puzzle: PublicPuzzle): GameState => {
+  const round = puzzle.rounds[state.current];
+  return round ? startRound(state, state.current, Date.now(), roundFingerprint(round)) : state;
+};
 
 type Screen = 'loading' | 'missing' | 'splash' | 'howto' | 'play';
 
@@ -61,6 +65,8 @@ export function Game({ initialPuzzle }: Props) {
   const [today, setToday] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The round (0-4) that was replaced while the player was on it, to say so. */
+  const [replaced, setReplaced] = useState<number | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const update = useCallback((next: GameState) => {
@@ -79,7 +85,8 @@ export function Game({ initialPuzzle }: Props) {
       setSubmitting(true);
       setError(null);
       try {
-        const result = await submitAnswer(state.date, roundIdx + 1, choice);
+        const seen = state.rounds[roundIdx]?.fingerprint;
+        const result = await submitAnswer(state.date, roundIdx + 1, choice, seen);
         const next = applyResult(state, roundIdx, result);
         update(next);
         if (!result.correct) buzz('wrong');
@@ -89,7 +96,17 @@ export function Game({ initialPuzzle }: Props) {
           saveStats(s);
           setStats(s);
         }
-      } catch {
+      } catch (e) {
+        if (e instanceof RoundReplacedError) {
+          const fresh = await fetchPuzzle(state.date).catch(() => null);
+          const r = fresh?.ok ? reconcile(state, fresh.puzzle.rounds) : undefined;
+          if (fresh?.ok && r?.restarted) {
+            setPuzzle(fresh.puzzle);
+            update(begin(r.state, fresh.puzzle));
+            setReplaced(roundIdx);
+            return;
+          }
+        }
         setError("Couldn't check your answer. Check your connection and try again.");
       } finally {
         setSubmitting(false);
@@ -118,9 +135,9 @@ export function Game({ initialPuzzle }: Props) {
       // Not "no saved game": React can run this twice in development, and the first run saves.
       const first = isFirstVisit();
       // Return visits skip the splash; a first visit sees it and the how-to once.
-      const state = first
-        ? newGame(p.date, p.puzzleNumber)
-        : begin(saved ?? newGame(p.date, p.puzzleNumber));
+      const resumed = reconcile(saved ?? newGame(p.date, p.puzzleNumber), p.rounds);
+      const state = first ? newGame(p.date, p.puzzleNumber) : begin(resumed.state, p);
+      if (!first && resumed.restarted) setReplaced(state.current);
       setToday(local);
       setPuzzle(p);
       setStats(loadStats());
@@ -166,11 +183,11 @@ export function Game({ initialPuzzle }: Props) {
   );
 
   const onNext = useCallback(() => {
-    if (!game) return;
-    update(begin(nextRound(game)));
+    if (!game || !puzzle) return;
+    update(begin(nextRound(game), puzzle));
     window.scrollTo({ top: 0 });
     requestAnimationFrame(() => headingRef.current?.focus());
-  }, [game, update]);
+  }, [game, puzzle, update]);
 
   if (screen === 'loading') {
     return (
@@ -188,7 +205,7 @@ export function Game({ initialPuzzle }: Props) {
       <HowTo
         onDone={() => {
           markHowToSeen();
-          update(begin(game));
+          update(begin(game, puzzle));
           setScreen('play');
         }}
       />
@@ -240,6 +257,11 @@ export function Game({ initialPuzzle }: Props) {
                 </p>
               )}
             </div>
+            {replaced === n && !play.result && (
+              <p role="status" className="max-w-md text-center text-sm text-silver-300">
+                We found a problem with this round and replaced it. Here’s a new one.
+              </p>
+            )}
             {play.result ? (
               <Reveal
                 key={n}
@@ -251,7 +273,7 @@ export function Game({ initialPuzzle }: Props) {
               />
             ) : (
               <RoundPlay
-                key={n}
+                key={`${n}-${play.fingerprint ?? ''}`}
                 round={round}
                 play={play}
                 submitting={submitting}

@@ -20,17 +20,22 @@ export async function fetchPuzzle(date: string): Promise<PuzzleFetch> {
   return { ok: true, puzzle: PublicPuzzleSchema.parse(await res.json()) };
 }
 
+/** The round was replaced since this page loaded it (ADR 0015): fetch the puzzle again. */
+export class RoundReplacedError extends Error {}
+
 /** Send the chosen lie for a round (1-based) and get the reveal. */
 export async function submitAnswer(
   date: string,
   round: number,
   choice: LieIndex,
+  fingerprint?: string,
 ): Promise<AnswerResult> {
   const res = await fetch(`/api/puzzle/${date}/round/${round}/answer`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ choice }),
+    body: JSON.stringify({ choice, fingerprint }),
   });
+  if (res.status === 409) throw new RoundReplacedError('This round was replaced');
   if (!res.ok) throw new Error(`The answer couldn't be checked (HTTP ${res.status})`);
   return AnswerResultSchema.parse(await res.json());
 }

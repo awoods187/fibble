@@ -76,7 +76,7 @@ can skip the gate.
 | Endpoint                                 | Returns                                                                                   | Status  |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------- |
 | `GET /api/puzzle/:date`                  | `PublicPuzzle`, or 404 for unreleased, archived or missing dates; 400 for malformed dates | Built   |
-| `POST /api/puzzle/:date/round/:n/answer` | `AnswerResult` for `{ "choice": 0 \| 1 \| 2 }`                                            | Built   |
+| `POST /api/puzzle/:date/round/:n/answer` | `AnswerResult` for `{ "choice": 0 \| 1 \| 2 }`; 409 if the round was replaced (ADR 0015)  | Built   |
 | `GET /api/puzzle/:date/stats`            | Per-round fool rates, after finishing                                                     | Planned |
 | `POST /api/report`                       | Stores a problem report (fixed reasons, nothing about the player; ADR 0014)               | Built   |
 

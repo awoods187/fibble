@@ -3,10 +3,13 @@ import { ROUNDS_PER_PUZZLE, STATEMENTS_PER_ROUND } from './categories';
 import {
   AnswerResultSchema,
   type AnswerResult,
+  FingerprintSchema,
   type LieIndex,
   LieIndexSchema,
   PuzzleDateSchema,
+  type PublicRound,
 } from './schema';
+import { roundFingerprint } from './fingerprint';
 
 /**
  * The game's rules as pure functions (PRD section 3, "Round mechanics"). The UI calls
@@ -32,6 +35,8 @@ export const RoundPlaySchema = z.strictObject({
   result: AnswerResultSchema.optional(),
   /** Epoch ms when the round was first shown, and when the lie was chosen. */
   startedAt: z.number().optional(),
+  /** Which cards were shown, so a round the kill switch replaced is noticed (ADR 0015). */
+  fingerprint: FingerprintSchema.optional(),
   lockedAt: z.number().optional(),
 });
 export type RoundPlay = z.infer<typeof RoundPlaySchema>;
@@ -73,11 +78,49 @@ const roundAt = (state: GameState, n: number): RoundPlay => {
 
 export const isLocked = (r: RoundPlay) => r.choice !== undefined;
 
-/** Record when a round was first shown (for the time shown on the results screen). */
-export function startRound(state: GameState, n: number, now: number): GameState {
+/** Record when a round was first shown (for the results screen), and which cards it showed. */
+export function startRound(
+  state: GameState,
+  n: number,
+  now: number,
+  fingerprint?: string,
+): GameState {
   return roundAt(state, n).startedAt === undefined
-    ? updateRound(state, n, (r) => ({ ...r, startedAt: now }))
+    ? updateRound(state, n, (r) => ({
+        ...r,
+        startedAt: now,
+        ...(fingerprint ? { fingerprint } : {}),
+      }))
     : state;
+}
+
+/** Whether a round was replaced after the player saw it. */
+export const wasReplaced = (r: RoundPlay, round: PublicRound): boolean =>
+  r.fingerprint !== undefined && r.fingerprint !== roundFingerprint(round);
+
+/**
+ * Fit saved progress to a day whose rounds may have been replaced (ADR 0015). An unanswered
+ * replaced round starts again; an answered one keeps its result, so nobody loses a point, and
+ * its reveal is skipped because its cards are gone. `restarted` is true if the round on
+ * screen started again.
+ */
+export function reconcile(
+  state: GameState,
+  rounds: PublicRound[],
+): { state: GameState; restarted: boolean } {
+  const replaced = state.rounds.map((r, i) => {
+    const round = rounds[i];
+    return round !== undefined && wasReplaced(r, round);
+  });
+  if (!replaced.some(Boolean)) return { state, restarted: false };
+  const next = {
+    ...state,
+    rounds: state.rounds.map((r, i) => (replaced[i] && !r.result ? freshRound() : r)),
+  };
+  if (!replaced[state.current]) return { state: next, restarted: false };
+  return state.rounds[state.current]?.result
+    ? { state: nextRound(next), restarted: false }
+    : { state: next, restarted: true };
 }
 
 /** Mark a card as truth. Refused once locked, or if it would make all three truths. */

@@ -541,3 +541,10 @@ controlling the page, and the offline page appearing when the server was stopped
 Built PRD F11 in its own git worktree while another session ran the first content batch. Each
 revealed card has a "Report a problem" button, backed by `POST /api/report` and a `reports`
 table that the app's role can only add to ([ADR 0014](adr/0014-problem-reports.md)).
+
+### Follow-up: the kill switch
+
+Built PRD F15: `pnpm kill-switch` replaces a live round with an approved spare, and `pnpm spares`
+sets spares aside ([ADR 0015](adr/0015-kill-switch.md)). Reading the game code first showed the
+harder half: a player with the old cards open would have been graded against the new round, so
+answers now carry a fingerprint of the cards.

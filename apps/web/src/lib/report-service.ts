@@ -1,4 +1,4 @@
-import { ReportRequestSchema } from '@fibble/shared';
+import { ReportRequestSchema, roundFingerprint } from '@fibble/shared';
 import type { NewReport } from '@fibble/db';
 import type { ContentSource } from './content';
 import { getPlayablePuzzle, json, readSmallJson } from './puzzle-service';
@@ -29,11 +29,14 @@ export async function handleReport(
   const parsed = ReportRequestSchema.safeParse(body.value);
   if (!parsed.success) return json({ error: BAD_BODY }, 400);
 
-  const report = parsed.data;
+  const { fingerprint, ...report } = parsed.data;
   const lookup = await getPlayablePuzzle(source, report.date, now);
   if (!lookup.ok) return json({ error: lookup.error }, lookup.status);
-  const statement = lookup.puzzle.rounds[report.round - 1]?.statements[report.card]?.text;
-  if (!statement) return json({ error: 'No such card' }, 404);
+  const round = lookup.puzzle.rounds[report.round - 1];
+  const statement = round?.statements[report.card]?.text;
+  if (!round || !statement) return json({ error: 'No such card' }, 404);
+  // The reported cards were already replaced (ADR 0015): don't pin the report on the new ones.
+  if (fingerprint && fingerprint !== roundFingerprint(round)) return json({ ok: true }, 201);
 
   try {
     await sink.add({ ...report, statement });
