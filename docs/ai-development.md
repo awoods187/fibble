@@ -580,5 +580,10 @@ always picking the card set in Latin America, Africa or Asia found the lie 70% o
 places are now drawn from the truths, like their dates ([ADR 0018](adr/0018-lie-places.md)).
 
 Running the new place matcher over earlier rounds reproduced that 70%, and showed a second tell
-nobody had noticed: every lie named a place, while 35% of truths don't. The first version also
-read the bird and the rodent in "Turkey" and "Guinea pigs" as places, so those have tests.
+nobody had noticed: every lie named a place, while a third of truths don't.
+
+A separate review then found seven ways the matcher misread places, and reading its verdict on all
+245 real truths showed 6 wrong regions and about 9 missed towns. The review also caught a wrong claim
+in the ADR: that missing small towns was harmless because lies would be missed too. Lies were being
+told to name no place at all, so an unfamiliar town would have meant "true". Lies can now be planned
+with a little-known place. Each finding has tests.

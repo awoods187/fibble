@@ -63,7 +63,7 @@ From batch 1 (2026-12-28) unless noted.
    "great" truths and new prompts.
 5. **Places give lies away.** In batch 2's first 11 rounds, always picking the card set in Latin
    America, Africa or Asia found the lie 70% of the time (chance is 33%). No lie left its place out,
-   but 35% of truths do. The pipeline now draws each lie's place from the truths
+   but 33% of truths do. The pipeline now draws each lie's place from the truths
    ([ADR 0018](adr/0018-lie-places.md)); no paid run has tested it yet.
 6. **The content filter may be too strict** (184 of 550 candidates).
 7. **Predicted difficulty is a placeholder.** Real fool rates must replace it.

@@ -36,15 +36,78 @@ describe('regionOf', () => {
     'Darwin kept a tortoise in the hall.',
     'The china cups were polished each night.',
     'Hamburgers were served on slates.',
+    'Salvador Dalí kept a drawer of spoons.',
+    'Jack London collected doorbells.',
+    'Michael Jordan sold his doorbell.',
+    'French fries were served on slates.',
+    'Lima beans rattle in a tin.',
+    'A bell sold for US$5 million.',
+    'The longest English word is a sneeze.',
+    'The sign was painted in Welsh, then repainted.',
   ])('is not fooled by other meanings: %s', (text) => expect(regionOf(text)).toBe('unplaced'));
 
-  it('still finds Turkey when the wording makes it a place', () => {
-    expect(regionOf('A village in Turkey whistles its gossip.')).toBe('asia');
+  it.each<[string, Region]>([
+    ['In Turkey, a village whistles its gossip.', 'asia'],
+    ['A path across southeastern Turkey is lined with figs.', 'asia'],
+    ["Turkey's oldest goat has a passport.", 'asia'],
+    ['In Jordan, a post office is carved from salt.', 'asia'],
+    ['A choir in Georgia sings to its goats.', 'us-canada'],
+    ['Southern Chad has a museum of kites.', 'africa'],
+    ['The Maya kept a calendar of frogs.', 'latin-america'],
+    ['A Virginia farm grows square melons.', 'us-canada'],
+  ])('an ambiguous name counts when the wording makes it a place: %s', (text, region) =>
+    expect(regionOf(text)).toBe(region),
+  );
+
+  it.each<[string, Region]>([
+    ['A Swede built a boat of ice.', 'europe'],
+    ['Two Spaniards rowed a piano home.', 'europe'],
+    ['A Briton taught geese to waltz.', 'britain-ireland'],
+    ['A Belarusian choir rehearses underwater.', 'europe'],
+    ['A Kuwaiti baker sells square bread.', 'asia'],
+  ])('knows people by nationality: %s', (text, region) => expect(regionOf(text)).toBe(region));
+
+  it.each<[string, Region]>([
+    ['A British botanist in Kenya bred blue bees.', 'africa'],
+    ['A Danish baker opened a shop in Peru.', 'latin-america'],
+    ['Roman beads turned up in a Japanese village.', 'asia'],
+    ['A Danish baker taught a Kenyan goat to dance.', 'europe'],
+  ])('a place beats a nationality: %s', (text, region) => expect(regionOf(text)).toBe(region));
+
+  it.each<[string, Region]>([
+    ['A Cambridge, Massachusetts, lab built a fridge of ice.', 'us-canada'],
+    ['A pub in Birmingham, Alabama, serves soup in hats.', 'us-canada'],
+    ['A library in Alexandria, Virginia, lends out kites.', 'us-canada'],
+    ['A bakery in Athens, Georgia, sells square bread.', 'us-canada'],
+    ['Bakers in London, Tokyo and Lagos swapped hats.', 'britain-ireland'],
+  ])('reads "Town, State", but not a list, as one place: %s', (text, region) =>
+    expect(regionOf(text)).toBe(region),
+  );
+
+  it.each([
+    'An African American inventor patented a lift for geese.',
+    'An Irish-American choir sings to its goats.',
+    'Two Chinese Americans rowed a piano home.',
+  ])('compound nationalities are American: %s', (text) => expect(regionOf(text)).toBe('us-canada'));
+
+  it("someone's title is not a place", () => {
+    expect(regionOf('The Duke of Portland kept a tortoise in the hall.')).toBe('unplaced');
   });
 
-  it('uses the first place named', () => {
-    expect(regionOf('A Danish baker opened a shop in Peru.')).toBe('europe');
-  });
+  it.each([
+    'The village of Smallbrook elected a goat.',
+    'A bell in Quillmouth rings under water.',
+    'Goats on Mount Brindle wear small boots.',
+    'The Vell Valley echoes for a full minute.',
+  ])('spots a place it does not know: %s', (text) => expect(regionOf(text)).toBe('little-known'));
+
+  it.each([
+    'A goat won a raffle in December 1930.',
+    'The Island was a play with no words.',
+    'In Goat Quest, a video game, players milk clouds.',
+  ])('does not take every capital letter for a place: %s', (text) =>
+    expect(regionOf(text)).toBe('unplaced'),
+  );
 });
 
 describe('planRegions', () => {

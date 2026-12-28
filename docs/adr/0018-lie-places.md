@@ -13,22 +13,25 @@ told the model to look beyond Europe, and that made a new tell. In the 11 rounds
 | is set in Latin America, Africa or Asia | 70%           | 34%     |
 | names no place at all                   | 15%           | 24%     |
 
-Chance is 33%. The second row matters as much as the first: every lie named a place, but 35% of
+Chance is 33%. The second row matters as much as the first: every lie named a place, but 33% of
 truths don't, so a card without one was nearly always true.
 
 ## Decision
 
 1. **Plan the places in code,** as for dates. `planRegions` draws a region for every candidate lie
-   from the batch's truths in that category: seven parts of the world, or no place at all. The
-   prompt gets the plan through `{{places}}`.
+   from the batch's truths in that category: one of seven parts of the world, no place at all, or a
+   little-known place. The prompt gets the plan through `{{places}}`.
 2. **Take the date and the place from the same truth.** Drawn separately, they could make pairs no
    real fact has, such as a medieval lie set in Australia.
-3. **Read places with a word list.** `regionOf` looks for countries, nationalities, US states and
-   well-known cities. It's free, repeatable and needs no model call. Words that usually mean
-   something else ("Turkey", "Java", "Guinea pigs") are left out or need a longer form.
-4. **Check it.** `region-mismatch` rejects a lie that ignores its plan. That includes a lie set
-   somewhere the list doesn't know, so the prompt asks for a country or a well-known city.
-5. **Measure it.** `pnpm assemble` prints how often always picking one region finds the lie, plus
+3. **Read places with a word list** (`place-names.ts`). It's free, repeatable and needs no model
+   call. A named place beats a nationality, so "a British botanist in Kenya" is set in Africa. Names
+   that are often a person or a thing ("Turkey", "Jordan", "Florence") count only when the wording
+   makes them a place, and phrases like "French fries" never do.
+4. **Plan little-known places too.** A few truths name a small town the list doesn't know. If lies
+   never did, a card with an unfamiliar town would nearly always be true. `little-known` is spotted
+   from wording ("in Quillmouth", "Mount Brindle"), planned like any region, and measured.
+5. **Check it.** `region-mismatch` rejects a lie that ignores its plan.
+6. **Measure it.** `pnpm assemble` prints how often always picking one region finds the lie, plus
    Latin America, Africa and Asia together, because a skew spread over all three looks harmless one
    at a time. `pnpm review page` prints the same for every round in the review: assembling one
    category at a time leaves too few rounds to show anything.
@@ -40,7 +43,8 @@ Prompts without `{{places}}` behave as before.
 - Lies will be set where truths are, mostly Europe and North America. Variety now has to come from
   the facts we harvest, not from the lies.
 - More lies are lost to checks, so a round may have fewer to choose from.
-- The list misses small places. A truth naming only a small town counts as having no place, and so
-  would a lie, so the comparison stays fair.
+- The list and the wording rules make mistakes. A truth that names an unknown town in other words
+  ("Quillmouth's market") still counts as having no place: 3 of 245 real truths, down from about 9
+  before `little-known`. Georgia is always read as the US state.
 - The reviewer can still bring a skew back by choosing alternates. The numbers on the review page
   are for the lies the spotter chose.

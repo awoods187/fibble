@@ -51,6 +51,7 @@ it('no era or region finds the lie when lies follow the plans', () => {
   };
   const where: Record<Region, string> = {
     unplaced: 'frogs fell',
+    'little-known': 'frogs fell in Quillmouth',
     'britain-ireland': 'frogs fell on Wales',
     europe: 'frogs fell on Norway',
     'us-canada': 'frogs fell on Ohio',

@@ -61,7 +61,8 @@ really could have been true", never "that's a cheap trick".
 11. **Keep to the planned places.** Each lie gets one, in the same order. Players could learn that
     the card from a far-off country is the lie, or that a card naming no place is always true, so
     follow the plan exactly. For a planned region, name the country or a well-known city there, so
-    it's clear. For a lie with no place, name no country, city or nationality.
+    it's clear. For a lie with no place, name no country, city or nationality. For a little-known
+    place, use a real small one ("in Quillmouth", "Mount Brindle") and don't say where it is.
 
 ## The "why it sounded true" note
 
