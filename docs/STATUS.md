@@ -11,14 +11,14 @@ _Last updated: 2026-12-28._
 
 **Most urgent:** the bank ends on 2027-01-01, so batch 2 has to be reviewed and merged by then.
 
-| Area               | State                                                                                                                                                                                                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Repos              | `fibble` (public, `main` protected, CI required) · `fibble-content` (private, honor-system merges on GitHub Free)                                                                                                                                                  |
-| Security           | Keyless Claude auth; secret scanning (GitHub on public, `check:secrets` + pre-commit hook on private); SHA-pinned actions; security headers; banned-topic filter ([security.md](security.md))                                                                      |
-| Web app            | Full day by swipe, tap, keys or list view; flip reveal; results; share; streaks; haptics. Installable PWA with an offline page, About page with attribution, nonce-based CSP. Problem reports; anonymous PostHog counts, off until `POSTHOG_KEY` is set (ADR 0016) |
-| Content in `bank/` | 4 days, 2026-12-29 to 2027-01-01 (batch 1). `spares/` is empty, so the kill switch has nothing to swap in yet                                                                                                                                                      |
-| Hosting            | Live on Vercel, reading published days from Neon as `fibble_reader` (ADR 0012)                                                                                                                                                                                     |
-| Publishing         | Nightly job in `fibble-content` publishes today through today + 3, and fails when fewer than 3 days are left in the bank. Its first real run is due the night of 2026-12-28                                                                                        |
+| Area               | State                                                                                                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repos              | `fibble` (public, `main` protected, CI required) · `fibble-content` (private, honor-system merges on GitHub Free)                                                                                                                                    |
+| Security           | Keyless Claude auth; secret scanning (GitHub on public, `check:secrets` + pre-commit hook on private); SHA-pinned actions; security headers; banned-topic filter ([security.md](security.md))                                                        |
+| Web app            | Full day by swipe, tap, keys or list view; flip reveal; results; share; streaks; haptics. Installable PWA with an offline page, About page with attribution, nonce-based CSP. Problem reports; anonymous PostHog counts, on in production (ADR 0016) |
+| Content in `bank/` | 4 days, 2026-12-29 to 2027-01-01 (batch 1). `spares/` is empty, so the kill switch has nothing to swap in yet                                                                                                                                        |
+| Hosting            | Live on Vercel, reading published days from Neon as `fibble_reader` (ADR 0012)                                                                                                                                                                       |
+| Publishing         | Nightly job in `fibble-content` publishes today through today + 3, and fails when fewer than 3 days are left in the bank. Its first real run is due the night of 2026-12-28                                                                          |
 
 ## Pipeline
 
@@ -76,7 +76,8 @@ From batch 1 (2026-12-28) unless noted.
 
 ## Waiting on Andy
 
-- Analytics: create the PostHog project and set `POSTHOG_KEY` in Vercel (hosting.md § Analytics).
+- Analytics: `POSTHOG_KEY` is set in production. Confirm that events arrive in PostHog, then try the
+  SQL on real data (hosting.md § Analytics).
 - Domain: `fibble.app` doesn't serve the game. Shared results link to whichever site they came
   from, so pick a domain before sharing widely.
 - Rate limit: check that Vercel's firewall rule on `/api/` is on (hosting.md § 3).
