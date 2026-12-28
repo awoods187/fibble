@@ -11,6 +11,8 @@
  *   --min-fun    only truths ranked at least this tier by `pnpm rank-truths`: great | fine | any
  *                (default fine: drop the boring ones; unranked truth files are used as they are)
  *   --count      lies per pair (default 5, the PRD's number)
+ *   --min-plausibility  believability a lie needs to pass --verify, 1-5 (default 3). 2 lets
+ *                wilder lies through to the spotter and the reviewer (ADR 0016)
  *   --verify     run stage 4 on every lie that passes the code checks
  *   --budget     one cap for generation and verification together, in USD (default 1)
  *   --prompts    prompt folder (default: prompts/example-v1)
@@ -28,6 +30,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import { describePlan, planEras } from '../src/generate/eras';
 import {
   avoidList,
   DEFAULT_LIE_COUNT,
@@ -45,7 +48,7 @@ import { MODELS, PRICES } from '../src/models';
 import { EXAMPLE_PROMPTS_DIR, loadPrompt, render } from '../src/prompts';
 import { RewordedTruthSchema } from '../src/reword/schemas';
 import { verifyLies } from '../src/verify/run';
-import { VerifiedLieSchema } from '../src/verify/schemas';
+import { MIN_PLAUSIBILITY, VerifiedLieSchema } from '../src/verify/schemas';
 import { TavilyClient } from '../src/verify/tavily';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -58,6 +61,7 @@ const { values } = parseArgs({
     'min-fun': { type: 'string', default: 'fine' },
     count: { type: 'string', default: String(DEFAULT_LIE_COUNT) },
     verify: { type: 'boolean', default: false },
+    'min-plausibility': { type: 'string', default: String(MIN_PLAUSIBILITY) },
     budget: { type: 'string', default: '1' },
     prompts: { type: 'string' },
     'env-file': { type: 'string', default: '.env.local' },
@@ -73,6 +77,7 @@ const Args = z.object({
   'min-fun': z.enum(['great', 'fine', 'any']),
   count: z.coerce.number().int().min(1).max(10),
   verify: z.boolean(),
+  'min-plausibility': z.coerce.number().int().min(1).max(5),
   budget: z.coerce.number().positive().max(50),
   prompts: z.string().optional(),
   'env-file': z.string(),
@@ -130,6 +135,13 @@ if (args['dry-run']) {
           truth_2: first[1].text,
           count: String(args.count),
           avoid: avoidList([]),
+          time_frames: describePlan(
+            planEras(
+              pairs.flat().flatMap((t) => (t.category === first[0].category ? [t.text] : [])),
+              args.count,
+              `${first[0].candidateId}|${first[1].candidateId}`,
+            ),
+          ),
         }),
     );
   }
@@ -178,6 +190,7 @@ const { records: newRecords, notStarted } = await generateForPairs(
     prompt,
     budget,
     count: args.count,
+    eraTruths: pairs.flat(),
     alreadyUsed: keptRecords.flatMap((r) => r.accepted.map((l) => l.text)),
     onRecord: (r) => appendFileSync(outFile, jsonl([r])),
   },
@@ -219,6 +232,7 @@ if (tavily) {
       wiki,
       tavily,
       budget,
+      minPlausibility: args['min-plausibility'],
       onVerified: (v) => appendFileSync(verifiedFile, jsonl([v])),
     },
   );
