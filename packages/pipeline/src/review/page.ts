@@ -55,6 +55,7 @@ export function buildReviewPage(setId: string, items: ReviewItem[]): string {
   button.approve[aria-pressed="true"] { background:#1d3322; }
   button.reject[aria-pressed="true"] { background:#3a1a1c; border-color:var(--fib); }
   .reasons { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:10px; }
+  .warn { grid-column:1/-1; margin:0 0 4px; color:var(--fib); font-weight:600; }
   .reasons button { font:inherit; font-size:13px; text-align:left; background:var(--raised); color:var(--s100); border:1px solid var(--border); border-radius:10px; padding:8px 10px; cursor:pointer; }
   .reasons button[aria-pressed="true"] { border-color:var(--fib); background:#3a1a1c; }
   .reasons small { display:block; color:var(--s500); font-size:11px; }
@@ -86,6 +87,7 @@ export function buildReviewPage(setId: string, items: ReviewItem[]): string {
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const decided = (s) => s && (s.decision === 'approved' || (s.decision === 'rejected' && s.reason));
   const count = () => items.filter((it) => decided(state[it.roundId])).length;
+  const noReason = (it) => { const s = state[it.roundId]; return Boolean(s) && s.decision === 'rejected' && !s.reason; };
   const pct = (x) => Math.round(100 * x) + '%';
 
   function render() {
@@ -117,7 +119,7 @@ export function buildReviewPage(setId: string, items: ReviewItem[]): string {
     const reject = el('button', { className: 'big reject', type: 'button' }, 'Reject');
     reject.setAttribute('aria-pressed', String(s.decision === 'rejected'));
     reject.addEventListener('click', () => decide('rejected'));
-    const reasonBox = s.decision === 'rejected' ? el('div', { className: 'reasons' }, ...reasons.map(([value, title, key, desc]) => {
+    const reasonBox = s.decision === 'rejected' ? el('div', { className: 'reasons' }, ...(s.reason ? [] : [el('p', { className: 'warn' }, 'Pick a reason, or this rejection will not count.')]), ...reasons.map(([value, title, key, desc]) => {
       const b = el('button', { type: 'button' }, title + ' (' + key + ')', el('small', {}, desc));
       b.setAttribute('aria-pressed', String(s.reason === value));
       b.addEventListener('click', () => setReason(value));
@@ -142,7 +144,11 @@ export function buildReviewPage(setId: string, items: ReviewItem[]): string {
     const back = el('button', { type: 'button' }, '← Review');
     back.addEventListener('click', () => { i = items.length - 1; save(); render(); });
     const left = items.length - count();
+    const missing = items.filter(noReason);
+    const fix = el('button', { type: 'button' }, 'Go to the first one');
+    fix.addEventListener('click', () => { i = items.indexOf(missing[0]); save(); render(); });
     return el('div', { className: 'card done' },
+      ...(missing.length ? [el('p', { className: 'warn' }, missing.length + ' rejected round' + (missing.length === 1 ? ' has' : 's have') + ' no reason, so ' + (missing.length === 1 ? 'it does' : 'they do') + ' not count yet. ', fix)] : []),
       el('p', {}, left ? left + ' round' + (left === 1 ? '' : 's') + ' undecided. Undecided rounds are left out.' : 'All rounds decided.'),
       el('p', {}, dl), el('p', {}, back));
   }

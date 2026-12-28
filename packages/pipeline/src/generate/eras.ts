@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 /**
- * Time frames for lies (ADR 0016). Left alone, the model sets most lies in one favourite period
+ * Time frames for lies (ADR 0017). Left alone, the model sets most lies in one favourite period
  * while the truths are dated differently, so a card's date can give the lie away.
  *
  * The fix is to draw each lie's time frame at random from the batch's own truths. If lies and

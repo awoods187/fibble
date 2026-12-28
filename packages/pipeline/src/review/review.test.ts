@@ -166,6 +166,11 @@ describe('applyDecisions', () => {
 describe('buildReviewPage', () => {
   const html = buildReviewPage('review-abc', buildReviewItems([CANDIDATE], LIES));
 
+  it('warns when a rejection has no reason, while deciding and before the download', () => {
+    expect(html).toContain('Pick a reason, or this rejection will not count.');
+    expect(html).toContain('Go to the first one');
+  });
+
   it('is offline: a no-network CSP, and no scripts or styles from elsewhere', () => {
     expect(html).toContain("default-src 'none'");
     expect(html).not.toMatch(/<(script|link)[^>]+(src|href)=["']https?:/);
