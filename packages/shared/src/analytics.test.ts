@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   daySeconds,
-  daysSinceFirst,
   eventSeconds,
   markSent,
+  retentionDay,
   roundSeconds,
   type SentEvents,
 } from './analytics';
@@ -14,30 +14,42 @@ const DATE = '2027-01-05';
 
 describe('markSent', () => {
   it('lets each event through once a day', () => {
-    const first = markSent(undefined, DATE, 'day_started');
-    expect(first).toEqual({ date: DATE, keys: ['day_started'] });
-    expect(markSent(first, DATE, 'day_started')).toBeUndefined();
-    expect(markSent(first, DATE, 'day_finished')?.keys).toEqual(['day_started', 'day_finished']);
+    const first = markSent({}, DATE, 'day_started');
+    expect(first).toEqual({ [DATE]: ['day_started'] });
+    expect(markSent(first!, DATE, 'day_started')).toBeUndefined();
+    expect(markSent(first!, DATE, 'day_finished')).toEqual({
+      [DATE]: ['day_started', 'day_finished'],
+    });
   });
 
-  it('starts again the next day, keeping only that day', () => {
-    const sent: SentEvents = { date: DATE, keys: ['day_started'] };
-    expect(markSent(sent, '2027-01-06', 'day_started')).toEqual({
-      date: '2027-01-06',
-      keys: ['day_started'],
-    });
+  it("remembers today when yesterday's tab sends something", () => {
+    const today = markSent({}, '2027-01-06', 'day_started')!;
+    const both = markSent(today, DATE, 'result_shared')!;
+    expect(both).toEqual({ '2027-01-06': ['day_started'], [DATE]: ['result_shared'] });
+    expect(markSent(both, '2027-01-06', 'day_started')).toBeUndefined();
+  });
+
+  it('keeps only the newest days, and never sends for one it has forgotten', () => {
+    let sent: SentEvents = {};
+    for (const date of ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07']) {
+      sent = markSent(sent, date, 'day_started')!;
+    }
+    expect(Object.keys(sent)).toEqual(['2027-01-05', '2027-01-06', '2027-01-07']);
+    expect(markSent(sent, '2027-01-04', 'day_started')).toBeUndefined();
   });
 });
 
-describe('daysSinceFirst', () => {
-  it('counts calendar days from the first finish, across months', () => {
-    expect(daysSinceFirst(DATE, DATE)).toBe(0);
-    expect(daysSinceFirst('2026-12-29', DATE)).toBe(7);
+describe('retentionDay', () => {
+  it('is known only 1, 7 and 30 days after the first finish', () => {
+    const on = (date: string) => retentionDay('2026-12-29', date);
+    expect(['2026-12-30', '2027-01-05', '2027-01-28'].map(on)).toEqual([1, 7, 30]);
+    expect(['2026-12-28', '2026-12-29', '2026-12-31', '2027-01-06'].map(on)).toEqual(
+      Array(4).fill(undefined),
+    );
   });
 
-  it('is unknown without a first finish, or if the clock went backwards', () => {
-    expect(daysSinceFirst(undefined, DATE)).toBeUndefined();
-    expect(daysSinceFirst('2027-01-06', DATE)).toBeUndefined();
+  it('is unknown without a first finish', () => {
+    expect(retentionDay(undefined, DATE)).toBeUndefined();
   });
 });
 
@@ -68,7 +80,9 @@ describe('GameEventSchema', () => {
     for (const bad of [
       { ...ok, playerId: 'abc' },
       { ...ok, event: 'page_viewed' },
-      { event: 'day_finished', date: DATE, score: 6, seconds: 60 },
+      { event: 'day_finished', date: DATE, score: 6, seconds: 60, firstFinish: true },
+      // Any other day count would mark out one player's visits (ADR 0016).
+      { event: 'day_started', date: DATE, newPlayer: false, fromShare: false, daysSinceFirst: 3 },
       { event: 'round_answered', date: DATE, round: 0, correct: true },
     ]) {
       expect(GameEventSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);

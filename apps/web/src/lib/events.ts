@@ -14,8 +14,8 @@ class PostHogError extends Error {
 
 /**
  * Sends counts to PostHog's capture API from our server, so the player's browser never contacts
- * PostHog. Every event gets its own random ID, no person profile and no location lookup: PostHog
- * can count events, but can't tell which came from the same player (ADR 0016).
+ * PostHog. Every event gets its own random ID, no person profile and no location lookup, so
+ * nothing in it says who played (ADR 0016).
  */
 export function postHogSink(
   key: string,

@@ -1,9 +1,9 @@
 import {
   daySeconds,
-  daysSinceFirst,
   type GameEvent,
   type GameState,
   isFromShare,
+  retentionDay,
   roundSeconds,
   score,
 } from '@fibble/shared';
@@ -33,7 +33,7 @@ export function trackStarted(date: string, newPlayer: boolean): void {
     date,
     newPlayer,
     fromShare: isFromShare(window.location.search),
-    daysSinceFirst: daysSinceFirst(loadFirstFinish(), date),
+    daysSinceFirst: retentionDay(loadFirstFinish(), date),
   });
 }
 
@@ -59,7 +59,7 @@ export function trackFinished(state: GameState): void {
     date: state.date,
     score: score(state),
     seconds: daySeconds(state),
-    daysSinceFirst: daysSinceFirst(loadFirstFinish(), state.date),
+    firstFinish: loadFirstFinish() === state.date,
   });
 }
 

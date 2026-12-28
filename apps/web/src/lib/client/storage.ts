@@ -74,7 +74,7 @@ const sentHere = new Set<string>();
 /** True the first time an event is claimed for a day, so each is sent once per browser. */
 export function claimEvent(date: string, key: string): boolean {
   const saved = SentEventsSchema.safeParse(read(SENT_KEY));
-  const next = markSent(saved.success ? saved.data : undefined, date, key);
+  const next = markSent(saved.success ? saved.data : {}, date, key);
   const id = `${date} ${key}`;
   if (!next || sentHere.has(id)) return false;
   sentHere.add(id);

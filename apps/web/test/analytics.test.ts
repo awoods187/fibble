@@ -66,13 +66,29 @@ describe('client analytics', () => {
     expect(send.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', keepalive: true });
   });
 
-  it('says how long ago a returning player first finished', async () => {
+  it('says when a returning player first finished exactly 7 days ago', async () => {
     const a = await load();
     a.saveFirstFinish('2026-12-29');
     a.trackStarted(DATE, false);
     expect(sent()).toEqual([
       { event: 'day_started', date: DATE, newPlayer: false, fromShare: false, daysSinceFirst: 7 },
     ]);
+  });
+
+  it('leaves the day count out on other days, so visits do not stand out', async () => {
+    const a = await load();
+    a.saveFirstFinish('2026-12-30');
+    a.trackStarted(DATE, false);
+    expect(sent()).toEqual([
+      { event: 'day_started', date: DATE, newPlayer: false, fromShare: false },
+    ]);
+  });
+
+  it("still counts today once after yesterday's tab sends something", async () => {
+    (await load()).trackStarted('2027-01-06', false);
+    (await load()).trackShared(DATE);
+    (await load()).trackStarted('2027-01-06', false);
+    expect(sent().map((e) => e.event)).toEqual(['day_started', 'result_shared']);
   });
 
   it('sends each event once a day, even after a reload', async () => {
@@ -105,7 +121,22 @@ describe('client analytics', () => {
       ['round_answered', 5, true, 9],
       ['day_finished', undefined, undefined, 45],
     ]);
-    expect(sent().at(-1)).toMatchObject({ score: 4, daysSinceFirst: 0 });
+    expect(sent().at(-1)).toEqual({
+      event: 'day_finished',
+      date: DATE,
+      score: 4,
+      seconds: 45,
+      firstFinish: true,
+    });
+  });
+
+  it("says a later finish isn't the first, without saying how long it has been", async () => {
+    const a = await load();
+    a.saveFirstFinish('2027-01-04');
+    a.trackFinished(newGame(DATE, 8));
+    expect(sent()).toEqual([
+      { event: 'day_finished', date: DATE, score: 0, seconds: 0, firstFinish: false },
+    ]);
   });
 
   it.each([{ globalPrivacyControl: true }, { doNotTrack: '1' }])(
