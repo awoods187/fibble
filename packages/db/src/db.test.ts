@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { ReportReasonSchema } from '@fibble/shared';
 import { describe, expect, it } from 'vitest';
 import { checkRole, problems, type RoleReport } from './check';
 import { MissingSecretError, readSecret } from './connect';
+import { ReportStore } from './reports';
 import { PuzzleStore, type Row, type Sql } from './store';
 
 const SAMPLE = resolve(import.meta.dirname, '../../../content-example/2026-11-24.json');
@@ -67,6 +69,34 @@ describe('PuzzleStore', () => {
   });
 });
 
+describe('ReportStore', () => {
+  it('inserts with bind parameters and never reads back (the role has no SELECT)', async () => {
+    const { sql, calls } = fakeSql([[]]);
+    const statement = "Robert'); DROP TABLE reports;--";
+    await new ReportStore(sql).add({
+      date: '2026-11-24',
+      round: 2,
+      card: 0,
+      reason: 'offensive',
+      statement,
+    });
+    expect(calls).toEqual([
+      {
+        text: 'INSERT INTO reports (date, round, card, reason, statement) VALUES ($::date, $, $, $, $)',
+        values: ['2026-11-24', 2, 0, 'offensive', statement],
+      },
+    ]);
+  });
+
+  it('has a migration whose reasons match the schema', async () => {
+    const file = resolve(import.meta.dirname, '../migrations/0002_reports.sql');
+    const list = /reason IN \(([^)]*)\)/.exec(await readFile(file, 'utf8'))?.[1];
+    expect(list?.split(',').map((s) => s.trim().replaceAll("'", ''))).toEqual(
+      ReportReasonSchema.options,
+    );
+  });
+});
+
 describe('readSecret', () => {
   it('returns a set value', () => {
     expect(readSecret('X', { X: ' postgresql://u:password@h/db ' })).toBe(
@@ -87,6 +117,7 @@ describe('role checks', () => {
     tableExists: true,
     privileges: { select: true, insert: false, update: false, delete: false },
     days: 0,
+    reports: { select: false, insert: true, update: false, delete: false },
     ...over,
   });
 
@@ -95,6 +126,7 @@ describe('role checks', () => {
     const publisher = report({
       role: 'fibble_publisher',
       privileges: { select: true, insert: true, update: true, delete: false },
+      reports: { select: false, insert: false, update: false, delete: false },
     });
     expect(problems(publisher, 'fibble_publisher')).toEqual([]);
   });
@@ -109,6 +141,7 @@ describe('role checks', () => {
     const deleter = report({
       role: 'fibble_publisher',
       privileges: { select: true, insert: true, update: true, delete: true },
+      reports: null,
     });
     expect(problems(deleter, 'fibble_publisher')).toEqual(['DELETE is allowed; it should not be']);
     expect(problems(report({ role: 'neondb_owner' }), 'fibble_reader')[0]).toBe(
@@ -118,11 +151,22 @@ describe('role checks', () => {
 
   it('reads role, table and privileges from the database', async () => {
     const { sql } = fakeSql([
-      [{ role: 'fibble_reader', database: 'neondb', table_exists: true }],
+      [{ role: 'fibble_reader', database: 'neondb', table_exists: true, reports_exists: true }],
       [{ select: true, insert: false, update: false, delete: false }],
       [{ days: 3 }],
+      [{ select: false, insert: true, update: false, delete: false }],
     ]);
     expect(await checkRole(sql)).toEqual(report({ days: 3 }));
+  });
+
+  it('flags an app role that can read reports, or a missing reports table', () => {
+    const open = { select: true, insert: true, update: false, delete: false };
+    expect(problems(report({ reports: open }), 'fibble_reader')).toEqual([
+      'on reports, SELECT is allowed; it should not be',
+    ]);
+    expect(problems(report({ reports: null }), 'fibble_reader')).toEqual([
+      'the reports table does not exist (run migrations/0002_reports.sql)',
+    ]);
   });
 
   it('reports a missing table without querying it', async () => {

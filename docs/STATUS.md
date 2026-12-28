@@ -63,10 +63,11 @@ Next: and the first real days (a paid batch plus Andy's review).
    Andy reviews them, then `build-days` writes about 7 days to `bank/`.
 2. **Hosting** _(built)_: finish the Vercel setup once support replies, then the smoke test.
 3. **Game:** done for the prototype (G1 play loop, G2 swipes and motion, G3 PWA and About).
-   Report-a-problem, analytics and global stats wait for hosting.
+   Report-a-problem is built (ADR 0014). Analytics and global stats are not.
 
 ## Waiting on Andy
 
+- Run `packages/db/migrations/0002_reports.sql` in Neon before deploying problem reports.
 - Approve the content batch budget ($15 cap), then review about 40 rounds on the review page.
 - Vercel support: change the account email, then import the project (docs/hosting.md § 3).
 - Rate `fibble-content/out/rate-v4.html` (optional now that the review page exists).

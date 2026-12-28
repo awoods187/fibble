@@ -34,11 +34,31 @@ export async function getPlayablePuzzle(
   return puzzle ? { ok: true, puzzle } : notFound;
 }
 
-/** Answer bodies are { "choice": n }; anything bigger is abuse, not a player. */
-export const MAX_ANSWER_BODY_BYTES = 1024;
+/** Request bodies are tiny ({ "choice": n }, or a report); anything bigger is abuse, not a player. */
+export const MAX_BODY_BYTES = 1024;
 
-const json = (body: unknown, status = 200) =>
+export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+
+/** Read a small JSON body, refusing anything large before reading it all. */
+export async function readSmallJson(
+  request: Request,
+  badBody: string,
+): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
+  const tooLarge = () => json({ error: `Body must be under ${MAX_BODY_BYTES} bytes` }, 413);
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
+    return { ok: false, response: tooLarge() };
+  }
+  try {
+    const text = await request.text();
+    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+      return { ok: false, response: tooLarge() };
+    }
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, response: json({ error: badBody }, 400) };
+  }
+}
 
 /** GET /api/puzzle/[date] */
 export async function handleGetPuzzle(source: ContentSource, date: string, now: Date) {
@@ -46,6 +66,8 @@ export async function handleGetPuzzle(source: ContentSource, date: string, now: 
   if (!lookup.ok) return json({ error: lookup.error }, lookup.status);
   return json(toPublicPuzzle(lookup.puzzle));
 }
+
+const BAD_ANSWER = 'Body must be JSON: { "choice": 0 | 1 | 2 }';
 
 /** POST /api/puzzle/[date]/round/[n]/answer */
 export async function handleAnswer(
@@ -59,20 +81,11 @@ export async function handleAnswer(
   if (!(round >= 1 && round <= ROUNDS_PER_PUZZLE)) {
     return json({ error: `Round must be 1 to ${ROUNDS_PER_PUZZLE}` }, 400);
   }
-  // A valid body is ~12 bytes. Refuse anything large before reading it all.
-  const tooLarge = json({ error: `Body must be under ${MAX_ANSWER_BODY_BYTES} bytes` }, 413);
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_ANSWER_BODY_BYTES) return tooLarge;
-  let body: unknown;
-  try {
-    const text = await request.text();
-    if (new TextEncoder().encode(text).byteLength > MAX_ANSWER_BODY_BYTES) return tooLarge;
-    body = JSON.parse(text);
-  } catch {
-    return json({ error: 'Body must be JSON: { "choice": 0 | 1 | 2 }' }, 400);
-  }
-  const parsed = AnswerRequestSchema.safeParse(body);
+  const body = await readSmallJson(request, BAD_ANSWER);
+  if (!body.ok) return body.response;
+  const parsed = AnswerRequestSchema.safeParse(body.value);
   if (!parsed.success) {
-    return json({ error: 'Body must be JSON: { "choice": 0 | 1 | 2 }' }, 400);
+    return json({ error: BAD_ANSWER }, 400);
   }
   const lookup = await getPlayablePuzzle(source, date, now);
   if (!lookup.ok) return json({ error: lookup.error }, lookup.status);

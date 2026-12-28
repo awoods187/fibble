@@ -156,6 +156,20 @@ export const AnswerResultSchema = z.strictObject({
   truths: z.array(RevealedTruthSchema).length(STATEMENTS_PER_ROUND - 1),
 });
 
+/* ---------- Problem reports ---------- */
+
+export const ReportReasonSchema = z.enum(['truth-wrong', 'lie-true', 'offensive']);
+
+/** POST /api/report. Fixed reasons only: no free text, and nothing about the player. */
+export const ReportRequestSchema = z.strictObject({
+  date: PuzzleDateSchema,
+  /** 1-based round number. */
+  round: z.int().min(1).max(ROUNDS_PER_PUZZLE),
+  /** The reported card's index in the round. */
+  card: LieIndexSchema,
+  reason: ReportReasonSchema,
+});
+
 export type PuzzleDate = z.infer<typeof PuzzleDateSchema>;
 export type Source = z.infer<typeof SourceSchema>;
 export type Statement = z.infer<typeof StatementSchema>;
@@ -168,3 +182,5 @@ export type PublicPuzzle = z.infer<typeof PublicPuzzleSchema>;
 export type AnswerRequest = z.infer<typeof AnswerRequestSchema>;
 export type RevealedTruth = z.infer<typeof RevealedTruthSchema>;
 export type AnswerResult = z.infer<typeof AnswerResultSchema>;
+export type ReportReason = z.infer<typeof ReportReasonSchema>;
+export type ReportRequest = z.infer<typeof ReportRequestSchema>;

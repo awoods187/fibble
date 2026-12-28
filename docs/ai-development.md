@@ -535,3 +535,9 @@ attributes are allowed (the swipe card's transform), and development drops the n
 Checked against a production build: one strict policy per page with a fresh nonce on all 18
 inline scripts, full days played in three modes with no CSP violations, the worker installing and
 controlling the page, and the offline page appearing when the server was stopped.
+
+## Session 12 (2026-12-28): Report a problem
+
+Built PRD F11 in its own git worktree while another session ran the first content batch. Each
+revealed card has a "Report a problem" button, backed by `POST /api/report` and a `reports`
+table that the app's role can only add to ([ADR 0014](adr/0014-problem-reports.md)).
