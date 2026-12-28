@@ -76,8 +76,8 @@ From batch 1 (2026-12-28) unless noted.
 
 ## Waiting on Andy
 
-- Analytics: `POSTHOG_KEY` is set in production. Confirm that events arrive in PostHog, then try the
-  SQL on real data (hosting.md § Analytics).
+- Analytics: a test event reached PostHog on 2026-12-28. Play one real game and check that all 7
+  events arrive, then try the SQL on real data (hosting.md § Analytics).
 - Domain: `fibble.app` doesn't serve the game. Shared results link to whichever site they came
   from, so pick a domain before sharing widely.
 - Rate limit: check that Vercel's firewall rule on `/api/` is on (hosting.md § 3).
