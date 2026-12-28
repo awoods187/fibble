@@ -559,3 +559,10 @@ instead, and our server relays the counts with no player ID.
 Checked by playing two days in headless Chrome against a production build and a fake PostHog. The
 second day used a UTC+14 clock, to see day-1 retention. The same work turned up that shared results
 linked to `fibble.app`, which doesn't serve the game.
+
+### Follow-up: reviewing the kill switch
+
+A separate review pass over the merged kill switch found seven faults that its own tests had missed.
+The worst: a round removed for being wrong could be built into a later day, because nothing
+remembered it. Most of the others were unrelated problems stopping an emergency swap. Each fix has a
+test.
