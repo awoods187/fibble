@@ -114,9 +114,9 @@ export default function AboutPage() {
         <p>
           We count how the game is going: days started and finished, scores, which rounds fooled
           people, how long they took, shares, and whether a source was opened. Each count is sent
-          without your IP address, your browser’s details or any ID, so we can’t tell which ones
-          came from you. To see whether people come back, your browser also sends how many days ago
-          you first finished a Fibble. The counts are kept by PostHog, an analytics service; your
+          without your IP address, your browser’s details or any ID. To see whether people come
+          back, your browser also says when it’s your first finished Fibble, and when that was
+          exactly 1, 7 or 30 days ago. The counts are kept by PostHog, an analytics service; your
           browser never contacts it. If your browser sends a Global Privacy Control or Do Not Track
           signal, nothing is counted.
         </p>

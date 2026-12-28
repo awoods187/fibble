@@ -14,6 +14,7 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { assembleRounds } from '../src/assemble/run';
+import { ERAS, eraTell } from '../src/generate/eras';
 import { GenerationRecordSchema } from '../src/generate/schemas';
 import { AnthropicLlmClient, Budget } from '../src/llm';
 import { STYLE_SPOTTER } from '../src/models';
@@ -115,5 +116,14 @@ const all = rounds.flatMap((r) => [
 if (all.length) {
   const mean = all.reduce((a, b) => a + b, 0) / all.length;
   console.log(`  spotter detection across all ${all.length} scored lies: mean ${pct(mean)}`);
+}
+if (rounds.length) {
+  const dated = rounds.map((r) => ({
+    lieIndex: r.round.lieIndex,
+    statements: r.round.statements.map((s) => s.text),
+  }));
+  console.log(
+    `  lie found by always picking one era (chance 33%): ${ERAS.map((e) => `${e} ${pct(eraTell(dated, e))}`).join(', ')}`,
+  );
 }
 console.log(`  estimated spend: $${spentUsd.toFixed(4)}`);

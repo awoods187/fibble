@@ -203,6 +203,39 @@ describe('generateForPairs', () => {
     expect(requests[0]?.user).toBe(`History|${T1.text}|${T2.text}|5\n(nothing yet)`);
   });
 
+  it('plans time frames when the prompt asks for them, and rejects lies that ignore them', async () => {
+    const prompt = parsePrompt(
+      'generate-lies',
+      'test-v2',
+      '# System\nWrite {{count}}.\n# User\n{{time_frames}}',
+    );
+    const undated: GeneratedLie = {
+      ...LIE_B,
+      text: 'The town of Ostervik asks every bakery to ring a small brass bell 3 times when fresh rye loaves come out.',
+    };
+    const vague: GeneratedLie = {
+      ...LIE_B,
+      text: 'In the 1860s the town of Quellin paid its night watchman in smoked eels, handed over each Sunday at noon.',
+    };
+    // Every truth in the pool is undated, so every lie must be too.
+    const pool = [{ ...T1, text: 'A statement with no date in it.' }];
+    const { llm, requests } = fakeLlm([ok([undated, LIE_A, vague])]);
+    const { records } = await generateForPairs([[T1, T2]], CTX, {
+      llm,
+      prompt,
+      budget: new Budget(5),
+      count: 3,
+      eraTruths: pool,
+    });
+    expect(requests[0]?.user.split('\n')).toHaveLength(3);
+    expect(requests[0]?.user).toContain('- Lie 1: no year');
+    expect(records[0]?.accepted.map((l) => l.text)).toEqual([undated.text]);
+    expect(records[0]?.rejected.map((r) => r.reasons)).toEqual([
+      ['era-mismatch'],
+      ['era-mismatch', 'vague-decade'],
+    ]);
+  });
+
   it('records a failed generator call without lies', async () => {
     const { llm } = fakeLlm([
       { ok: false, reason: 'refusal', usage: usage('claude-opus-5-5', 0.01) },

@@ -1,35 +1,38 @@
 import { z } from 'zod';
 import { daysBetween } from './dates';
 import { roundTimes, type GameState } from './game';
-import { MAX_EVENT_SECONDS, PuzzleDateSchema } from './schema';
+import { MAX_EVENT_SECONDS, PuzzleDateSchema, RETENTION_DAYS, type RetentionDay } from './schema';
 
 /**
  * Pure helpers for the game's anonymous counts (PRD F13, ADR 0016). Each browser sends an event
  * at most once a day, so counting events counts players, with no player ID needed.
  */
 
-/** Which of a day's events this browser has already sent. Kept in localStorage. */
-export const SentEventsSchema = z.strictObject({
-  date: PuzzleDateSchema,
-  keys: z.array(z.string()),
-});
+/**
+ * Which events this browser has already sent, by puzzle date. Kept in localStorage. Several days
+ * are kept because yesterday's tab can still be open, and must not make today count twice.
+ */
+export const SentEventsSchema = z.record(PuzzleDateSchema, z.array(z.string()));
 export type SentEvents = z.infer<typeof SentEventsSchema>;
 
-/** Record `key` as sent for `date`. Returns undefined if it was sent already. */
-export function markSent(
-  sent: SentEvents | undefined,
-  date: string,
-  key: string,
-): SentEvents | undefined {
-  const keys = sent?.date === date ? sent.keys : [];
-  return keys.includes(key) ? undefined : { date, keys: [...keys, key] };
+const SENT_DAYS_KEPT = 3;
+
+/** Record `key` as sent for `date`. Returns undefined if it was already, or is too old to know. */
+export function markSent(sent: SentEvents, date: string, key: string): SentEvents | undefined {
+  const keys = sent[date] ?? [];
+  if (keys.includes(key)) return undefined;
+  const all = { ...sent, [date]: [...keys, key] };
+  const kept = Object.entries(all)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-SENT_DAYS_KEPT);
+  return kept.some(([d]) => d === date) ? Object.fromEntries(kept) : undefined;
 }
 
-/** Days since the first finished day, for retention; undefined if unknown or in the future. */
-export function daysSinceFirst(first: string | undefined, date: string): number | undefined {
+/** 1, 7 or 30 if the first finished day was exactly that long ago; otherwise undefined. */
+export function retentionDay(first: string | undefined, date: string): RetentionDay | undefined {
   if (first === undefined) return undefined;
   const days = daysBetween(first, date);
-  return days >= 0 ? days : undefined;
+  return RETENTION_DAYS.find((d) => d === days);
 }
 
 /** Milliseconds as whole seconds, capped: past an hour the tab was just left open. */

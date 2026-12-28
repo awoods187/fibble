@@ -111,11 +111,12 @@ Anonymous counts go to PostHog through our own `/api/event`
 | ---------------- | ----------------------------------- | ------------------------------------------ |
 | `day_started`    | Round 1 first shows                 | `newPlayer`, `fromShare`, `daysSinceFirst` |
 | `round_answered` | A round's answer comes back         | `round`, `category`, `correct`, `seconds`  |
-| `day_finished`   | Round 5 is answered                 | `score`, `seconds`, `daysSinceFirst`       |
+| `day_finished`   | Round 5 is answered                 | `score`, `seconds`, `firstFinish`          |
 | `result_shared`  | Share is tapped                     | none                                       |
 | `source_opened`  | A Wikipedia article is first opened | none                                       |
 
-Each is sent once per browser per day, so **use total counts, never unique users**: every event has
+`daysSinceFirst` is only ever 1, 7 or 30, and is left out on other days. Each event is sent once per
+browser per day, so **use total counts, never unique users**: every event has
 its own random ID. In PostHog's SQL editor, the PRD's daily metrics are:
 
 ```sql
@@ -134,13 +135,15 @@ GROUP BY puzzle ORDER BY puzzle DESC
 Retention, by the day players first finished:
 
 ```sql
-SELECT toInt(properties.puzzle) - toInt(properties.daysSinceFirst) AS first_puzzle,
-  countIf(event = 'day_finished' AND toInt(properties.daysSinceFirst) = 0) AS new_finishers,
+SELECT toInt(properties.puzzle) - if(event = 'day_started', toInt(properties.daysSinceFirst), 0)
+    AS first_puzzle,
+  countIf(event = 'day_finished') AS new_finishers,
   countIf(event = 'day_started' AND toInt(properties.daysSinceFirst) = 1) AS back_day_1,
   countIf(event = 'day_started' AND toInt(properties.daysSinceFirst) = 7) AS back_day_7,
   countIf(event = 'day_started' AND toInt(properties.daysSinceFirst) = 30) AS back_day_30
 FROM events
-WHERE event IN ('day_started', 'day_finished') AND properties.daysSinceFirst IS NOT NULL
+WHERE (event = 'day_finished' AND toString(properties.firstFinish) = 'true')
+  OR (event = 'day_started' AND properties.daysSinceFirst IS NOT NULL)
 GROUP BY first_puzzle ORDER BY first_puzzle DESC
 ```
 

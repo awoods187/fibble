@@ -1,11 +1,17 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type Puzzle, PuzzleSchema, type Round } from '@fibble/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ApprovedRound } from '../review/schemas';
-import { type KillSwitchOptions, readSpares, runKillSwitch } from './run';
-import { countSpares, pickSpares, planSwap, spareFileName } from './swap';
+import {
+  type KillSwitchOptions,
+  readBank,
+  readRemovedRounds,
+  readSpares,
+  runKillSwitch,
+} from './run';
+import { countSpares, inUse, pickSpares, planSwap, spareFileName } from './swap';
 
 const EXAMPLE = resolve(import.meta.dirname, '../../../../content-example');
 const DATE = '2026-11-24';
@@ -57,6 +63,7 @@ describe('planSwap', () => {
     stored: (await day()) as unknown,
     spares: [spare('hist', HISTORY), spare('sci', SCIENCE), spare('scib', SCIENCE)],
     bank: [await day()],
+    removed: [] as Round[],
     now: NOW,
   });
 
@@ -108,6 +115,38 @@ describe('planSwap', () => {
     });
   });
 
+  it('skips a spare on a banned topic and offers the next one, naming the bad one if told to', async () => {
+    const bad = spare('sci', SCIENCE);
+    bad.round.lieNote = 'It sounds like something the Nazis did.';
+    const input = { ...(await base()), spares: [bad, spare('scib', SCIENCE)] };
+    expect(planSwap(input)).toMatchObject({ ok: true, spare: { roundId: 'scib' }, otherSpares: 0 });
+    expect(planSwap({ ...input, spareId: 'sci' })).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/spare sci can't be used/),
+    });
+    expect(countSpares(input.spares, []).get(SCIENCE)).toBe(1);
+  });
+
+  it('swaps a round even if the filter now flags another round of the day, and says so', async () => {
+    const input = await base();
+    const flagged = await day();
+    for (const i of [1, 3]) flagged.rounds[i]!.lieNote = 'It sounds like something the Nazis did.';
+    expect(planSwap({ ...input, stored: flagged })).toMatchObject({
+      ok: true,
+      notices: [expect.stringMatching(/^round 4 of this day may need replacing too/)],
+    });
+  });
+
+  it('never brings back a round that was removed', async () => {
+    const input = await base();
+    const removed = [spare('sci', SCIENCE).round];
+    expect(planSwap({ ...input, removed })).toMatchObject({ ok: true, spare: { roundId: 'scib' } });
+    expect(pickSpares(input.spares, [], inUse([], removed), 5).map((s) => s.roundId)).toEqual([
+      'hist',
+      'scib',
+    ]);
+  });
+
   it('refuses a spare on a banned topic', async () => {
     const bad = spare('sci', SCIENCE);
     bad.round.lieNote = 'It sounds like something the Nazis did.';
@@ -125,6 +164,18 @@ describe('pickSpares', () => {
   });
 });
 
+describe('spares that repeat each other', () => {
+  it('count once, and are never both set aside', () => {
+    const a = spare('one', HISTORY);
+    const b = spare('two', HISTORY);
+    b.round.statements[0]!.source!.title = 'one-0';
+    b.sourceTitles = ['one-0', 'two-2'];
+    expect(countSpares([a, b], []).get(HISTORY)).toBe(1);
+    expect(pickSpares([a, b], [], [], 2).map((s) => s.roundId)).toEqual(['one']);
+    expect(pickSpares([b], [a], [], 2)).toEqual([]);
+  });
+});
+
 describe('runKillSwitch', () => {
   let dir: string;
   let live: Puzzle;
@@ -134,7 +185,7 @@ describe('runKillSwitch', () => {
     dir = await mkdtemp(join(tmpdir(), 'fibble-kill-'));
     live = await day();
     db = live;
-    for (const d of ['bank', 'spares']) await mkdir(join(dir, d));
+    for (const d of ['bank', 'spares', 'log']) await mkdir(join(dir, d));
     await writeFile(join(dir, 'bank', `${DATE}.json`), JSON.stringify(live));
     const s = spare('sci', SCIENCE);
     await writeFile(join(dir, 'spares', spareFileName(s)), JSON.stringify(s));
@@ -155,6 +206,7 @@ describe('runKillSwitch', () => {
       reason: 'lie is true',
       apply: false,
       now: NOW,
+      wait: async () => {},
     };
   });
   afterEach(() => rm(dir, { recursive: true, force: true }));
@@ -166,7 +218,7 @@ describe('runKillSwitch', () => {
     expect(db).toBe(live);
     expect(await banked()).toEqual(live);
     expect(await readSpares(options.sparesDir)).toHaveLength(1);
-    expect(await readdir(dir)).not.toContain('log');
+    expect(await readdir(join(dir, 'log'))).toEqual([]);
   });
 
   it('swaps the round, then updates the bank, the spares and the review log', async () => {
@@ -191,6 +243,7 @@ describe('runKillSwitch', () => {
     expect(r).toMatchObject({ status: 'refused', reason: expect.stringMatching(/changed while/) });
     expect(await banked()).toEqual(live);
     expect(await readSpares(options.sparesDir)).toHaveLength(1);
+    expect(await readdir(options.logDir)).toEqual([]);
   });
 
   it('leaves a bank file that already differed alone, and says so', async () => {
@@ -199,15 +252,167 @@ describe('runKillSwitch', () => {
     const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
     expect(r).toMatchObject({
       status: 'swapped',
-      warnings: [expect.stringMatching(/bank file not updated.*already differed/)],
+      warnings: [expect.stringMatching(/bank file not updated.*differs from the live day/)],
     });
     expect(await banked()).toEqual(other);
+    // The spare stays, so the same command can finish once the bank is fixed.
+    await writeFile(join(dir, 'bank', `${DATE}.json`), JSON.stringify(live));
+    const again = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+    expect(again).toMatchObject({ status: 'finished', warnings: [] });
+    expect(await banked()).toEqual(db);
+    expect(await readSpares(options.sparesDir)).toEqual([]);
   });
 
-  it('keeps the spare if the review log could not be written', async () => {
-    await writeFile(join(dir, 'log'), 'a file where the folder should be');
+  it('records the removed round so later runs can exclude it', async () => {
+    await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+    expect(await readRemovedRounds(options.logDir)).toEqual([live.rounds[1]]);
+  });
+
+  it('carries on past unrelated broken files, and says which; building stays strict', async () => {
+    await writeFile(join(dir, 'bank', '2027-03-02.json'), '{"half": ');
+    await writeFile(join(dir, 'spares', 'broken.json'), '{}');
     const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
-    expect(r).toMatchObject({ status: 'swapped', warnings: [expect.stringMatching(/review log/)] });
+    expect(r.status).toBe('swapped');
+    expect(r.notices.join()).toMatch(/broken\.json is not an approved round/);
+    expect(r.notices.join()).toMatch(/2027-03-02\.json can't be read/);
+    await expect(readBank(options.bankDir)).rejects.toThrow(/2027-03-02/);
+    await expect(readSpares(options.sparesDir)).rejects.toThrow(/broken/);
+  });
+
+  it('refuses to run without a bank folder', async () => {
+    const r = await runKillSwitch({
+      ...options,
+      bankDir: join(dir, 'bnak'),
+      apply: true,
+      spareId: 'sci',
+    });
+    expect(r).toMatchObject({ status: 'refused', reason: expect.stringMatching(/no bank folder/) });
+    expect(db).toBe(live);
+  });
+
+  it('finishes the records if the write went through but its reply was lost', async () => {
+    options.store.replaceDay = async (_d, _e, next) => {
+      db = next;
+      throw new Error('network');
+    };
+    const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+    expect(r).toMatchObject({ status: 'swapped', warnings: [] });
+    expect(await banked()).toEqual(db);
+    expect(await readSpares(options.sparesDir)).toEqual([]);
+  });
+
+  const swap = () => runKillSwitch({ ...options, apply: true, spareId: 'sci' });
+  const logs = () => readdir(options.logDir);
+
+  it('says why when the database refuses the write, and leaves no record of a swap', async () => {
+    options.store.replaceDay = async () => {
+      throw Object.assign(new Error('permission denied at postgresql://u:password@h/db'), {
+        code: '42501',
+      });
+    };
+    const r = await swap();
+    expect(r).toMatchObject({
+      status: 'refused',
+      reason: 'the database refused the write: permission denied at <connection string>',
+    });
+    expect(await logs()).toEqual([]);
+    expect(await banked()).toEqual(live);
+  });
+
+  it.each([undefined, '08006', '57P01', '40003', 'EPIPE'])(
+    'never claims nothing changed when only the connection failed (code %s), and can be repeated',
+    async (code) => {
+      let late: unknown;
+      const working = options.store.replaceDay;
+      options.store.replaceDay = async (_d, _e, next) => {
+        late = next;
+        throw Object.assign(new Error('socket closed'), { code });
+      };
+      expect(await swap()).toMatchObject({ status: 'unknown', error: 'socket closed' });
+      expect(await logs()).toHaveLength(1);
+      expect(await banked()).toEqual(live);
+      expect(await readSpares(options.sparesDir)).toHaveLength(1);
+
+      // The write lands after all. A dry run says so, and the same command finishes the job.
+      options.store.replaceDay = working;
+      db = JSON.parse(JSON.stringify(late));
+      const dry = await runKillSwitch(options);
+      expect(dry.notices.join()).toMatch(/already live in this round.*--spare sci --apply/);
+      expect(await swap()).toMatchObject({ status: 'finished', warnings: [] });
+      expect(await banked()).toEqual(db);
+      expect(await readSpares(options.sparesDir)).toEqual([]);
+      expect(await readRemovedRounds(options.logDir)).toEqual([live.rounds[1]]);
+    },
+  );
+
+  it('retries an unknown swap that never landed', async () => {
+    const working = options.store.replaceDay;
+    options.store.replaceDay = async () => {
+      throw new Error('socket closed');
+    };
+    expect((await swap()).status).toBe('unknown');
+    options.store.replaceDay = working;
+    options.now = new Date(NOW.getTime() + 60_000);
+    expect(await swap()).toMatchObject({ status: 'swapped', warnings: [] });
+    expect(await banked()).toEqual(db);
+  });
+
+  it('changes nothing, and leaves no half-written file, if the review log cannot be written', async () => {
+    await chmod(options.logDir, 0o500);
+    const r = await swap();
+    await chmod(options.logDir, 0o700);
+    expect(r).toMatchObject({
+      status: 'refused',
+      reason: expect.stringMatching(/review log can't be written/),
+    });
+    expect(await logs()).toEqual([]);
+    expect(db).toBe(live);
     expect(await readSpares(options.sparesDir)).toHaveLength(1);
+  });
+
+  it('refuses to run without a review log folder', async () => {
+    options.logDir = join(dir, 'elsewhere');
+    expect(await swap()).toMatchObject({
+      status: 'refused',
+      reason: expect.stringMatching(/no review log folder/),
+    });
+    expect(db).toBe(live);
+  });
+
+  describe('when a spare went live but its records were lost', () => {
+    beforeEach(() => {
+      db = {
+        ...live,
+        rounds: live.rounds.map((r, i) => (i === 1 ? spare('sci', SCIENCE).round : r)),
+      };
+    });
+
+    it('can still replace it with another spare', async () => {
+      const b = spare('scib', SCIENCE);
+      await writeFile(join(options.sparesDir, spareFileName(b)), JSON.stringify(b));
+      const r = await runKillSwitch({ ...options, apply: true, spareId: 'scib' });
+      expect(r).toMatchObject({ status: 'swapped', warnings: [] });
+      expect(db).toMatchObject({ rounds: { 1: b.round } });
+      expect(await banked()).toEqual(db);
+    });
+
+    it('rebuilds the record from the bank when finishing', async () => {
+      expect(await swap()).toMatchObject({ status: 'finished', warnings: [] });
+      expect(await readRemovedRounds(options.logDir)).toEqual([live.rounds[1]]);
+      expect(await banked()).toEqual(db);
+    });
+  });
+
+  it('refuses a bank folder with no puzzle days in it', async () => {
+    options.bankDir = options.sparesDir;
+    expect(await swap()).toMatchObject({
+      status: 'refused',
+      reason: expect.stringMatching(/no readable days/),
+    });
+    expect(db).toBe(live);
+  });
+
+  it('building and stocking up need the review log', async () => {
+    await expect(readRemovedRounds(join(dir, 'nowhere'))).rejects.toThrow(/Pass --log/);
   });
 });
