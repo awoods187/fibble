@@ -12,7 +12,7 @@
  *                (default fine: drop the boring ones; unranked truth files are used as they are)
  *   --count      lies per pair (default 5, the PRD's number)
  *   --min-plausibility  believability a lie needs to pass --verify, 1-5 (default 3). 2 lets
- *                wilder lies through to the spotter and the reviewer (ADR 0016)
+ *                wilder lies through to the spotter and the reviewer (ADR 0017)
  *   --verify     run stage 4 on every lie that passes the code checks
  *   --budget     one cap for generation and verification together, in USD (default 1)
  *   --prompts    prompt folder (default: prompts/example-v1)

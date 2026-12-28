@@ -1,4 +1,4 @@
-# ADR 0016: Draw each lie's time frame from the truths
+# ADR 0017: Draw each lie's time frame from the truths
 
 - **Status:** Accepted
 - **Date:** 2026-12-28

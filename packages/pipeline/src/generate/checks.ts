@@ -108,7 +108,7 @@ export function checkLie(
   return failures;
 }
 
-/** The lie keeps to its planned time frame, so dates don't give it away (ADR 0016). */
+/** The lie keeps to its planned time frame, so dates don't give it away (ADR 0017). */
 export function checkEra(
   text: string,
   planned: Era,
