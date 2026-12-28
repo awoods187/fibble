@@ -2,6 +2,7 @@ import { EXPANSION_MAX_LENGTH, STATEMENT_MAX_LENGTH, STATEMENT_MIN_LENGTH } from
 import { describeSensitive, findSensitive } from '../content/sensitive';
 import { HEDGING_PATTERN, longestSharedRun, words } from '../reword/checks';
 import type { RewordedTruth } from '../types';
+import { type Era, eraOf, hasVagueDecade } from './eras';
 import type { GeneratedLie, LieRejectionReason } from './schemas';
 
 /**
@@ -104,6 +105,21 @@ export function checkLie(
       detail: 'Both truths contain a number, so the lie must too',
     });
   }
+  return failures;
+}
+
+/** The lie keeps to its planned time frame, so dates don't give it away (ADR 0016). */
+export function checkEra(
+  text: string,
+  planned: Era,
+  truths: [RewordedTruth, RewordedTruth],
+): LieCheckFailure[] {
+  const failures: LieCheckFailure[] = [];
+  const era = eraOf(text);
+  if (era !== planned)
+    failures.push({ reason: 'era-mismatch', detail: `Lie is ${era}; the plan was ${planned}` });
+  if (hasVagueDecade(text) && !truths.some((t) => hasVagueDecade(t.text)))
+    failures.push({ reason: 'vague-decade', detail: 'Names a round decade; neither truth does' });
   return failures;
 }
 

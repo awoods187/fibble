@@ -94,7 +94,12 @@ if (args.source === 'dyk') {
 } else {
   // Skip articles from an earlier harvest, so a second batch finds new ones.
   const skipTitles = new Set<string>();
-  if (args.skip && existsSync(resolve(base, args.skip))) {
+  if (args.skip && !existsSync(resolve(base, args.skip))) {
+    // Carrying on would quietly harvest articles that were already used.
+    console.error(`--skip file not found: ${resolve(base, args.skip)}`);
+    process.exit(1);
+  }
+  if (args.skip) {
     for (const line of (await readFile(resolve(base, args.skip), 'utf8')).split('\n')) {
       if (line.trim())
         skipTitles.add((JSON.parse(line) as { article: { title: string } }).article.title);

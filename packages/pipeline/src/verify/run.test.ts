@@ -315,5 +315,7 @@ describe('helpers', () => {
     expect(passes('no-evidence', 2)).toBe(false);
     expect(passes('no-evidence', 1)).toBe(false);
     expect(passes('supported', 5)).toBe(false);
+    expect(passes('no-evidence', 2, 2)).toBe(true);
+    expect(passes('supported', 5, 2)).toBe(false);
   });
 });

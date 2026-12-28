@@ -53,12 +53,12 @@ export const VerifiedLieSchema = z.strictObject({
   evidence: z.array(EvidenceSchema),
   /** Absent when the lie couldn't be judged; see `error`. */
   label: z.enum(VERIFICATION_LABELS).optional(),
-  /** Rated from the statement alone, before any evidence (2+ to pass; see MIN_PLAUSIBILITY). */
+  /** Rated from the statement alone, before any evidence (see MIN_PLAUSIBILITY). */
   plausibility: z.int().min(1).max(5).optional(),
   plausibilityReason: z.string().optional(),
   judgeRationale: z.string(),
   citedEvidence: z.array(z.int()),
-  /** True only for contradicted or no-evidence with plausibility >= MIN_PLAUSIBILITY, judged on real evidence. */
+  /** True only for contradicted or no-evidence with plausibility at or above the run's floor, judged on real evidence. */
   passed: z.boolean(),
   /** Why the lie couldn't be judged (no evidence retrieved, a refusal...). Never passes. */
   error: z.string().optional(),
