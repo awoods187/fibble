@@ -111,6 +111,15 @@ export default function AboutPage() {
           the time, and nothing about you. Fibble itself stores nothing about who you are; like any
           website, its host keeps short-lived request logs.
         </p>
+        <p>
+          We count how the game is going: days started and finished, scores, which rounds fooled
+          people, how long they took, shares, and whether a source was opened. Each count is sent
+          without your IP address, your browser’s details or any ID. To see whether people come
+          back, your browser also says when it’s your first finished Fibble, and when that was
+          exactly 1, 7 or 30 days ago. The counts are kept by PostHog, an analytics service; your
+          browser never contacts it. If your browser sends a Global Privacy Control or Do Not Track
+          signal, nothing is counted.
+        </p>
       </Section>
 
       <SiteFooter />

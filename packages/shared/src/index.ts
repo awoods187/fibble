@@ -8,3 +8,4 @@ export * from './swipe';
 export * from './attribution';
 export * from './report';
 export * from './fingerprint';
+export * from './analytics';

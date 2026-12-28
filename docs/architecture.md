@@ -24,6 +24,7 @@ flowchart LR
     DB --> API -->|"puzzle without answers"| PWA
     PWA -->|"choice"| API
   end
+  API -->|"anonymous counts"| PH["PostHog"]
 
   B -->|"nightly publish job"| DB
 ```
@@ -78,6 +79,7 @@ can skip the gate.
 | `GET /api/puzzle/:date`                  | `PublicPuzzle`, or 404 for unreleased, archived or missing dates; 400 for malformed dates | Built   |
 | `POST /api/puzzle/:date/round/:n/answer` | `AnswerResult` for `{ "choice": 0 \| 1 \| 2 }`; 409 if the round was replaced (ADR 0015)  | Built   |
 | `GET /api/puzzle/:date/stats`            | Per-round fool rates, after finishing                                                     | Planned |
+| `POST /api/event`                        | Counts an anonymous game event in PostHog; no player ID, IP or user agent (ADR 0016)      | Built   |
 | `POST /api/report`                       | Stores a problem report (fixed reasons, nothing about the player; ADR 0014)               | Built   |
 
 A determined player can call the answer endpoint to peek. That only spoils their own game,

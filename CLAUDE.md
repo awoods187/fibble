@@ -10,7 +10,8 @@ model, and approved by a human. The product requirements live in `docs/PRD.md`, 
 **git-ignored and local only**. Ask Andy for a copy if it's missing; never commit it.
 
 Status: pre-alpha. See `docs/STATUS.md`. The pipeline (stages 1 to 7) and the database are built; the game
-plays a full day by swipe, tap, keys and list view, with motion and haptics, and installs as a PWA. Players can report a problem on any revealed card. Analytics and global stats are not built.
+plays a full day by swipe, tap, keys and list view, with motion and haptics, and installs as a PWA. Players can report a problem on any revealed card. Anonymous counts go to
+PostHog through `/api/event` (ADR 0016). Global stats are not built.
 
 ## Commands
 

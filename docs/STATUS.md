@@ -3,7 +3,7 @@
 The single place to see where Fibble is. **Update it in every PR that changes the picture.**
 Numbers only: real truths, lies and rounds stay in the private `fibble-content` repo.
 
-_Last updated: 2026-12-28 (launch date moved to 2026-12-29; other sections not yet refreshed)._
+_Last updated: 2026-12-28 (launch date moved to 2026-12-29; analytics added; other sections not yet refreshed)._
 
 ## Where we are
 
@@ -12,13 +12,13 @@ days (stages 1–5, review, day assembly).
 The game plays a full day by swipe, tap, keys or list view, with motion and haptics, and installs as an app (G1–G3). Hosting is built but waiting on Vercel.
 Next: and the first real days (a paid batch plus Andy's review).
 
-| Area               | State                                                                                                                                                                                         |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repos              | `fibble` (public, `main` protected, CI required) · `fibble-content` (private, honor-system merges on GitHub Free)                                                                             |
-| Security           | Keyless Claude auth; secret scanning (GitHub on public, `check:secrets` + pre-commit hook on private); SHA-pinned actions; security headers; banned-topic filter ([security.md](security.md)) |
-| Web app            | Full day by swipe, tap, keys or list view; flip reveal; results; share; streaks; haptics. Installable PWA with an offline page, About page with attribution, nonce-based CSP                  |
-| Content in `bank/` | **None yet.** No day has been assembled or reviewed                                                                                                                                           |
-| Hosting            | Neon ready (roles checked); app reads it when `DATABASE_URL` is set (ADR 0012). **Vercel blocked:** the account email needs Vercel support                                                    |
+| Area               | State                                                                                                                                                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Repos              | `fibble` (public, `main` protected, CI required) · `fibble-content` (private, honor-system merges on GitHub Free)                                                                                                                                                  |
+| Security           | Keyless Claude auth; secret scanning (GitHub on public, `check:secrets` + pre-commit hook on private); SHA-pinned actions; security headers; banned-topic filter ([security.md](security.md))                                                                      |
+| Web app            | Full day by swipe, tap, keys or list view; flip reveal; results; share; streaks; haptics. Installable PWA with an offline page, About page with attribution, nonce-based CSP. Problem reports; anonymous PostHog counts, off until `POSTHOG_KEY` is set (ADR 0016) |
+| Content in `bank/` | **None yet.** No day has been assembled or reviewed                                                                                                                                                                                                                |
+| Hosting            | Neon ready (roles checked); app reads it when `DATABASE_URL` is set (ADR 0012). **Vercel blocked:** the account email needs Vercel support                                                                                                                         |
 
 ## Pipeline
 
@@ -64,10 +64,13 @@ Next: and the first real days (a paid batch plus Andy's review).
    Andy reviews them, then `build-days` writes about 7 days to `bank/`.
 2. **Hosting** _(built)_: finish the Vercel setup once support replies, then the smoke test.
 3. **Game:** done for the prototype (G1 play loop, G2 swipes and motion, G3 PWA and About).
-   Report-a-problem is built (ADR 0014). Analytics and global stats are not.
+   Report-a-problem (ADR 0014) and analytics (ADR 0016) are built. Global stats are not.
 
 ## Waiting on Andy
 
+- Analytics: create the PostHog project and set `POSTHOG_KEY` in Vercel (docs/hosting.md § Analytics).
+- Domain: `fibble.app` doesn't serve the game. Shared results now link to whichever site they came
+  from, so pick a domain before sharing widely.
 - Run `packages/db/migrations/0002_reports.sql` in Neon before deploying problem reports.
 - Approve the content batch budget ($15 cap), then review about 40 rounds on the review page.
 - Vercel support: change the account email, then import the project (docs/hosting.md § 3).

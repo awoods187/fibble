@@ -7,6 +7,7 @@ const j = (...parts: string[]) => parts.join('');
 const FAKE = {
   anthropic: j('sk-', 'ant-', 'api03-', 'A'.repeat(40)),
   tavily: j('tvly', '-dev-', 'B'.repeat(28)),
+  posthog: j('ph', 'x_', 'F'.repeat(40)),
   github: j('gh', 'p_', 'C'.repeat(36)),
   githubFine: j('github', '_pat_', 'D'.repeat(50)),
   aws: j('AK', 'IA', 'E'.repeat(16)),
@@ -21,6 +22,7 @@ describe('scanText', () => {
   it.each([
     ['anthropic-key', FAKE.anthropic],
     ['tavily-key', FAKE.tavily],
+    ['posthog-personal-key', FAKE.posthog],
     ['github-token', FAKE.github],
     ['github-token', FAKE.githubFine],
     ['aws-access-key', FAKE.aws],

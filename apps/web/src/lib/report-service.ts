@@ -1,7 +1,7 @@
 import { ReportRequestSchema, roundFingerprint } from '@fibble/shared';
 import type { NewReport } from '@fibble/db';
 import type { ContentSource } from './content';
-import { getPlayablePuzzle, json, readSmallJson } from './puzzle-service';
+import { getPlayablePuzzle, isJsonRequest, json, notJson, readSmallJson } from './puzzle-service';
 
 /** Where reports go: Postgres in production, the console elsewhere (see ./reports). */
 export interface ReportSink {
@@ -20,10 +20,7 @@ export async function handleReport(
   request: Request,
   now: Date,
 ) {
-  // Browsers let any site post a form or plain text here, but not JSON.
-  if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) {
-    return json({ error: 'Content-Type must be application/json' }, 415);
-  }
+  if (!isJsonRequest(request)) return notJson();
   const body = await readSmallJson(request, BAD_BODY);
   if (!body.ok) return body.response;
   const parsed = ReportRequestSchema.safeParse(body.value);
