@@ -55,6 +55,16 @@ export interface GenerateOptions {
   budget: Budget;
   count?: number;
   effort?: Effort;
+  /** Called with each record as soon as it exists, so a crash loses at most one pair. */
+  onRecord?: (record: GenerationRecord) => void;
+  /** Lies accepted by an earlier, interrupted run: the prompt avoids repeating them. */
+  alreadyUsed?: string[];
+}
+
+/** The pairs an interrupted run still has to do. Pairs whose call failed are tried again. */
+export function remainingPairs(pairs: TruthPair[], done: GenerationRecord[]): TruthPair[] {
+  const finished = new Set(done.filter((r) => !r.error).map((r) => r.truthIds.join('|')));
+  return pairs.filter((p) => !finished.has(`${p[0].candidateId}|${p[1].candidateId}`));
 }
 
 /**
@@ -68,7 +78,12 @@ export async function generateForPairs(
 ): Promise<{ records: GenerationRecord[]; notStarted: number }> {
   const count = opts.count ?? DEFAULT_LIE_COUNT;
   const records: GenerationRecord[] = [];
-  const used: string[] = [];
+  const used: string[] = [...(opts.alreadyUsed ?? [])];
+  const save = (fields: unknown) => {
+    const record = GenerationRecordSchema.parse(fields);
+    records.push(record);
+    opts.onRecord?.(record);
+  };
   const trace: Trace = {
     stage: 'generateLies',
     promptVersion: opts.prompt.version,
@@ -101,15 +116,7 @@ export async function generateForPairs(
 
     const base = { category, truthIds, requested: count, usage, trace };
     if (!call.ok) {
-      records.push(
-        GenerationRecordSchema.parse({
-          ...base,
-          returned: 0,
-          accepted: [],
-          rejected: [],
-          error: call.reason,
-        }),
-      );
+      save({ ...base, returned: 0, accepted: [], rejected: [], error: call.reason });
       continue;
     }
 
@@ -142,9 +149,7 @@ export async function generateForPairs(
       });
     });
     used.push(...accepted.map((l) => l.text));
-    records.push(
-      GenerationRecordSchema.parse({ ...base, returned: lies.length, accepted, rejected }),
-    );
+    save({ ...base, returned: lies.length, accepted, rejected });
   }
   return { records, notStarted: 0 };
 }
