@@ -14,8 +14,9 @@ that must never be broken, repeated here in case an agent reads only this file.
 3. **Never commit real puzzles.** Only `content-example/` (marked `"sample": true`) is public.
 4. **Answers never reach the browser before a choice.** Puzzle responses go through
    `toPublicPuzzle`; don't bypass `getPlayablePuzzle`.
-5. **Run `pnpm check:secrets` before committing.** CI runs it on the repo and on the built
-   browser bundle, and a finding fails the build.
+5. **Run `pnpm check:secrets` and `pnpm --filter @fibble/security test` before committing.** The
+   second looks for real puzzles. CI runs both, and scans the built browser bundle too. A finding
+   fails the build.
 6. **Work on a branch and open a PR.** `main` is protected and needs the CI check to pass.
 
 If you find an exposed secret, stop and tell the human: the key must be rotated, and

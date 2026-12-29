@@ -20,21 +20,39 @@ What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
   `fibble` Console workspace has a monthly spend cap. See
   [ADR 0005](adr/0005-verification-search-and-keyless-auth.md).
 - **`pnpm check:secrets`** (`tools/security/`) scans every committable file for Anthropic,
-  Tavily, GitHub and AWS keys, private keys, database URLs with passwords, and secret env
-  vars given literal values. CI runs it on the repo **and on the built browser bundle**,
-  where secret env var _names_ also fail the build. Matches are masked in the output.
+  Tavily, PostHog, Neon, GitHub and AWS keys, 1Password service account tokens, private keys,
+  database URLs with passwords, and secret env vars given literal values: `NAME=value` at the start
+  of a line, `NAME: 'value'` in JSON, TypeScript and YAML, and `NAME: value` in YAML files. It
+  doesn't see `const NAME = 'value'`, unless the value is in a known key format. References
+  (`$VAR`, `${{ secrets.X }}`, `op://…`) and obvious placeholders pass. CI runs it on the repo
+  **and on the built browser bundle**, where secret env var _names_ also fail the build. Matches
+  are masked in the output.
 - **Tests** (`tools/security/src/repo-guards.test.ts`, `apps/web/test/security.test.ts`)
   check that:
   - every `.env*` file is git-ignored except `.env.example`
   - `.env.example` has only empty values and never sets `ANTHROPIC_API_KEY`
   - no `NEXT_PUBLIC_` variable looks like a secret
   - client components never import server-only modules or read `process.env`
+  - no tracked file is one that `.gitignore` covers
 - **GitHub secret scanning with push protection** is on for this public repo, and blocks a
   push containing a known key format. The private repo can't have it on GitHub Free, so it
   runs `check:secrets` in CI and in a pre-commit hook instead.
 - **AI coding agents** are told the rules in [AGENTS.md](../AGENTS.md), and
   `.claude/settings.json` stops Claude Code reading `.env` files and the `ant` credential
   store. These deny rules cover file reads only, so they are a guard rail, not a sandbox.
+
+## Keeping real puzzles out of this repo
+
+- **`.gitignore`** covers `bank/`, `spares/` and `review-log/` at any depth, because the pipeline
+  creates them wherever it's run, plus `out/` and a root `content/`.
+- **A test** (`tools/security/src/repo-guards.test.ts`) fails if any committable JSON or JSONL file
+  holds a day, round, lie or truth that isn't marked `"sample": true`. The example golden set passes
+  by its `example-` version. It goes by shape, so a puzzle with a mistake in it still counts, checks
+  the staged version as well as the file on disk, and reports file names only. Run it before
+  committing: CI runs after a push, when the answers are already public.
+- That test isn't part of `check:secrets`, which `fibble-content` runs on its own real puzzles.
+- Turborepo doesn't cache this package's tests. They read the whole repo, so a cached pass could
+  hide a file added somewhere else.
 
 ## Who can use our accounts
 
