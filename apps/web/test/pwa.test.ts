@@ -78,6 +78,23 @@ describe('installable app', () => {
   });
 });
 
+describe('link preview card', () => {
+  const app = join(WEB, 'src/app');
+
+  it('has a 1200x630 image with alt text', async () => {
+    const png = await readFile(join(app, 'opengraph-image.png'));
+    // A PNG's width and height are the first two fields of its header.
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+    expect(await readFile(join(app, 'opengraph-image.alt.txt'), 'utf8')).toMatch(/^Fibble: .+/);
+  });
+
+  it('asks for the large card, and leaves titles to each page', async () => {
+    const layout = await readFile(join(app, 'layout.tsx'), 'utf8');
+    expect(layout).toContain("twitter: { card: 'summary_large_image' }");
+    expect(layout).toContain("openGraph: { type: 'website', siteName: 'Fibble' }");
+  });
+});
+
 describe('attribution (PRD F12)', () => {
   it('the About page credits Wikipedia under CC BY-SA, says the text was changed, and disclaims endorsement', async () => {
     const about = await readFile(join(WEB, 'src/app/about/page.tsx'), 'utf8');

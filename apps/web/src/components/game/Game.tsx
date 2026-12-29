@@ -28,6 +28,7 @@ import { RoundProgress } from '@/components/RoundProgress';
 import { trackAnswered, trackFinished, trackStarted } from '@/lib/client/analytics';
 import { fetchPuzzle, RoundReplacedError, submitAnswer } from '@/lib/client/api';
 import { buzz } from '@/lib/client/haptics';
+import { watchForNewDay } from '@/lib/client/new-day';
 import {
   isFirstVisit,
   loadGame,
@@ -41,6 +42,7 @@ import { HowTo, Splash } from './Intro';
 import { Results } from './Results';
 import { Reveal } from './Reveal';
 import { RoundPlay } from './RoundPlay';
+import { PlayToday, TodayReady } from './TodayReady';
 
 /** Start the clock on the round now showing, if it hasn't started yet. */
 const begin = (state: GameState, puzzle: PublicPuzzle): GameState => {
@@ -48,7 +50,8 @@ const begin = (state: GameState, puzzle: PublicPuzzle): GameState => {
   return round ? startRound(state, state.current, Date.now(), roundFingerprint(round)) : state;
 };
 
-type Screen = 'loading' | 'missing' | 'splash' | 'howto' | 'play';
+/** `missing`: there's no puzzle today. `failed`: we couldn't find out. */
+type Screen = 'loading' | 'missing' | 'failed' | 'splash' | 'howto' | 'play';
 
 interface Props {
   /** The server's pick for today (UTC, or a sample in development). Replaced by the local date's puzzle. */
@@ -69,9 +72,14 @@ export function Game({ initialPuzzle }: Props) {
   const [error, setError] = useState<string | null>(null);
   /** The round (0-4) that was replaced while the player was on it, to say so. */
   const [replaced, setReplaced] = useState<number | null>(null);
+  /** Today's puzzle is out, but this page is still open on an older one. */
+  const [todayReady, setTodayReady] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  /** The game on screen, for code that runs outside a render. */
+  const gameRef = useRef<GameState>(undefined);
 
   const update = useCallback((next: GameState) => {
+    gameRef.current = next;
     setGame(next);
     saveGame(next);
   }, []);
@@ -81,7 +89,7 @@ export function Game({ initialPuzzle }: Props) {
   const round = puzzle?.rounds[n];
 
   const send = useCallback(
-    async (state: GameState, roundIdx: number) => {
+    async (state: GameState, roundIdx: number, previousPuzzle: string | undefined) => {
       const choice = state.rounds[roundIdx]?.choice;
       if (choice === undefined) return;
       setSubmitting(true);
@@ -97,7 +105,7 @@ export function Game({ initialPuzzle }: Props) {
           if (score(next) === ROUNDS_PER_PUZZLE) buzz('perfect');
           const before = loadStats();
           if (before.played === 0) saveFirstFinish(next.date);
-          const s = recordCompletion(before, next.date, score(next));
+          const s = recordCompletion(before, next.date, score(next), previousPuzzle);
           saveStats(s);
           setStats(s);
           trackFinished(next);
@@ -127,16 +135,17 @@ export function Game({ initialPuzzle }: Props) {
     (async () => {
       const local = localDateString(new Date());
       let p = initialPuzzle?.date === local ? initialPuzzle : null;
+      let failed = false;
       if (!p) {
-        try {
-          const res = await fetchPuzzle(local);
-          p = res.ok ? res.puzzle : initialPuzzle;
-        } catch {
-          p = initialPuzzle;
-        }
+        const res = await fetchPuzzle(local).catch(() => null);
+        if (res?.ok) p = res.puzzle;
+        // Only when there's no puzzle for the local date: another day's would cost a streak.
+        else if (res?.status === 404) p = initialPuzzle;
+        else failed = true;
       }
       if (cancelled) return;
-      if (!p) return setScreen('missing');
+      setToday(local);
+      if (!p) return setScreen(failed ? 'failed' : 'missing');
       const saved = loadGame(p.date);
       // Not "no saved game": React can run this twice in development, and the first run saves.
       const first = isFirstVisit();
@@ -144,7 +153,6 @@ export function Game({ initialPuzzle }: Props) {
       const resumed = reconcile(saved ?? newGame(p.date, p.puzzleNumber), p.rounds);
       const state = first ? newGame(p.date, p.puzzleNumber) : begin(resumed.state, p);
       if (!first && resumed.restarted) setReplaced(state.current);
-      setToday(local);
       setPuzzle(p);
       setStats(loadStats());
       update(state);
@@ -152,12 +160,23 @@ export function Game({ initialPuzzle }: Props) {
       if (!first) trackStarted(p.date, false);
       // A resumed round may be locked with no answer back yet: ask again.
       const r = state.rounds[state.current];
-      if (r?.choice !== undefined && !r.result) void send(state, state.current);
+      if (r?.choice !== undefined && !r.result) void send(state, state.current, p.previousDate);
     })();
     return () => {
       cancelled = true;
     };
   }, [initialPuzzle, update, send]);
+
+  // A page left open past midnight moves on to the new day.
+  useEffect(() => {
+    if (!today) return;
+    return watchForNewDay({
+      loadedFor: today,
+      getGame: () => gameRef.current,
+      setReady: setTodayReady,
+      reload: () => window.location.reload(),
+    });
+  }, [today]);
 
   const apply = useCallback(
     (r: MarkResult) => {
@@ -184,9 +203,9 @@ export function Game({ initialPuzzle }: Props) {
       const r = chooseLie(game, n, c, Date.now());
       if (!r.ok) return;
       update(r.state);
-      void send(r.state, n);
+      void send(r.state, n, puzzle?.previousDate);
     },
-    [game, n, submitting, update, send],
+    [game, n, puzzle, submitting, update, send],
   );
 
   const onNext = useCallback(() => {
@@ -203,8 +222,35 @@ export function Game({ initialPuzzle }: Props) {
       </p>
     );
   }
+  if (todayReady && !puzzle) {
+    return (
+      <div className="my-auto">
+        <TodayReady />
+      </div>
+    );
+  }
+  if (screen === 'failed') {
+    return (
+      <div role="alert" className="my-auto flex flex-col items-center gap-4 text-center">
+        <p className="text-silver-300">
+          Couldn’t load today’s Fibble. Check your connection and try again.
+        </p>
+        <PlayToday
+          label="Try again"
+          className="rounded-xl border border-border px-4 py-2 text-silver-100"
+        />
+      </div>
+    );
+  }
   if (screen === 'missing' || !puzzle || !game || !stats) {
-    return <p className="my-auto text-silver-300">No puzzle today. Check back after midnight.</p>;
+    return (
+      <div className="my-auto flex flex-col gap-2 text-center">
+        <p className="text-lg text-silver-100">No Fibble today.</p>
+        <p className="text-silver-300">
+          Days without a puzzle don’t break your streak. Check back soon.
+        </p>
+      </div>
+    );
   }
   if (screen === 'splash') return <Splash onPlay={() => setScreen('howto')} />;
   if (screen === 'howto') {
@@ -239,9 +285,19 @@ export function Game({ initialPuzzle }: Props) {
       {puzzle.sample && (
         <p className="font-mono text-xs tracking-stamp text-silver-500">SAMPLE PUZZLE</p>
       )}
+      {todayReady && !done && (
+        <p role="status" className="text-center text-sm text-silver-300">
+          A new Fibble is ready. Finish this one, or{' '}
+          <PlayToday
+            label="play today’s"
+            className="text-silver-100 underline underline-offset-4 hover:text-white"
+          />
+          .
+        </p>
+      )}
 
       {done ? (
-        <Results puzzle={puzzle} game={game} stats={stats} today={today} />
+        <Results puzzle={puzzle} game={game} stats={stats} today={today} todayReady={todayReady} />
       ) : (
         round &&
         play && (
@@ -301,7 +357,7 @@ export function Game({ initialPuzzle }: Props) {
                 <p>{error}</p>
                 <button
                   type="button"
-                  onClick={() => void send(game, n)}
+                  onClick={() => void send(game, n, puzzle.previousDate)}
                   className="rounded-xl border border-border px-4 py-2 text-silver-100"
                 >
                   Try again

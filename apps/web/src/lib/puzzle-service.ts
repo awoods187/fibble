@@ -7,6 +7,7 @@ import {
   roundFingerprint,
   ROUNDS_PER_PUZZLE,
   toPublicPuzzle,
+  type PublicPuzzle,
   type Puzzle,
 } from '@fibble/shared';
 import type { ContentSource } from './content';
@@ -67,11 +68,28 @@ export async function readSmallJson(
   }
 }
 
+/**
+ * A puzzle as public data, with the date of the one before it. Only streaks need that date and the
+ * browser can do without it (ADR 0019), so a failed lookup never costs players the puzzle.
+ */
+export async function withPreviousDate(
+  source: ContentSource,
+  puzzle: Puzzle,
+): Promise<PublicPuzzle> {
+  let previous: string | null = null;
+  try {
+    previous = await source.previousDate(puzzle.date);
+  } catch (e) {
+    console.error(`No previous puzzle date (${e instanceof Error ? e.name : 'unknown error'})`);
+  }
+  return toPublicPuzzle(puzzle, previous);
+}
+
 /** GET /api/puzzle/[date] */
 export async function handleGetPuzzle(source: ContentSource, date: string, now: Date) {
   const lookup = await getPlayablePuzzle(source, date, now);
   if (!lookup.ok) return json({ error: lookup.error }, lookup.status);
-  return json(toPublicPuzzle(lookup.puzzle));
+  return json(await withPreviousDate(source, lookup.puzzle));
 }
 
 const BAD_ANSWER = 'Body must be JSON: { "choice": 0 | 1 | 2 }';

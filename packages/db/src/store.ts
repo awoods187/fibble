@@ -45,6 +45,14 @@ export class PuzzleStore {
     return rows.map((r) => asDateString(r.date));
   }
 
+  /** The last published date before `date`, or null. Skips any days without a puzzle. */
+  async previousDate(date: string): Promise<string | null> {
+    const rows = await this
+      .sql`SELECT to_char(max(date), 'YYYY-MM-DD') AS date FROM puzzles WHERE date < ${date}::date`;
+    const found = rows[0]?.date ?? null;
+    return found === null ? null : asDateString(found);
+  }
+
   /** Stored puzzles for some dates, keyed by date (to compare before publishing). */
   async getDays(dates: string[]): Promise<Map<string, unknown>> {
     if (!dates.length) return new Map();

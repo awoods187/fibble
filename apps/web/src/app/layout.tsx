@@ -19,6 +19,10 @@ export const metadata: Metadata = {
     ],
     apple: '/icons/apple-touch-icon.png',
   },
+  // Shared links show a preview card: these, the title and description above, and
+  // opengraph-image.png in this folder. Its address comes from Vercel's production domain.
+  openGraph: { type: 'website', siteName: 'Fibble' },
+  twitter: { card: 'summary_large_image' },
   appleWebApp: { capable: true, title: 'Fibble', statusBarStyle: 'black-translucent' },
 };
 
