@@ -68,6 +68,7 @@ export function canonical(value: unknown): string {
 export function roundTexts(r: Round): string[] {
   return [
     r.lieNote,
+    ...(r.corrections ?? []).map((c) => c.note),
     ...r.statements.flatMap((s) => [s.text, ...(s.expansion ? [s.expansion] : [])]),
   ];
 }

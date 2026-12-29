@@ -7,6 +7,7 @@ import {
   displayedStreak,
   formatDuration,
   type GameState,
+  isFaulty,
   type PublicPuzzle,
   ROUNDS_PER_PUZZLE,
   roundOutcomes,
@@ -48,6 +49,9 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
     link: shareLink(window.location.host),
   });
   const maxBar = Math.max(1, ...stats.histogram);
+  const corrections = game.rounds.flatMap((r, i) =>
+    r.result?.correction === undefined ? [] : [{ round: i + 1, note: r.result.correction }],
+  );
   const totalTime = times.reduce<number>((a, t) => a + (t ?? 0), 0);
 
   async function share() {
@@ -87,6 +91,7 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
       <ol className="grid w-full grid-cols-1 gap-2 sm:grid-cols-5" aria-label="Rounds">
         {CATEGORIES.map((c, i) => {
           const found = outcomes[i];
+          const corrected = corrections.some((x) => x.round === i + 1);
           return (
             <li
               key={c.name}
@@ -97,7 +102,7 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
                 <span className="sm:hidden">{c.name}</span>
               </span>
               <span className={found ? 'text-correct' : 'text-fib'}>
-                {found ? '✓ Found' : '✗ Fibbed'}
+                {corrected ? '✓ Corrected' : found ? '✓ Found' : '✗ Fibbed'}
               </span>
               <span className="font-mono text-xs text-silver-500">
                 {times[i] === undefined ? '' : formatDuration(times[i])}
@@ -106,6 +111,22 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
           );
         })}
       </ol>
+
+      {corrections.length > 0 && (
+        <section
+          aria-labelledby="corrections-title"
+          className="w-full rounded-xl border border-border bg-surface p-4 text-sm"
+        >
+          <h3 id="corrections-title" className="text-silver-300">
+            We got something wrong, so everyone gets the point
+          </h3>
+          {corrections.map((c) => (
+            <p key={c.round} className="mt-2 text-silver-100">
+              Round {c.round}: {c.note}
+            </p>
+          ))}
+        </section>
+      )}
 
       <div className="flex w-full flex-col items-center gap-3">
         <button
@@ -167,8 +188,8 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
         <ul className="flex flex-col gap-3">
           {puzzle.rounds.flatMap((r, ri) => {
             const play = game.rounds[ri];
-            // A replaced round's cards are gone, and may have been wrong: leave them out.
-            if (!play || wasReplaced(play, r)) return [];
+            // A replaced round's cards are gone, and a faulty round's may be wrong.
+            if (!play || wasReplaced(play, r) || isFaulty(r)) return [];
             return (play.result?.truths ?? []).map((t) => (
               <li
                 key={`${ri}-${t.index}`}

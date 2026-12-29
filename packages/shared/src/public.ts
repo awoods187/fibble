@@ -7,6 +7,11 @@ import {
   type Puzzle,
   type Round,
 } from './schema';
+import { roundFingerprint } from './fingerprint';
+
+/** The note on a mistake in the cards this round has now, if one was found (ADR 0021). */
+export const ownCorrection = (round: Round): string | undefined =>
+  round.corrections?.find((c) => c.fingerprint === roundFingerprint(round))?.note;
 
 /**
  * Strip every answer field from a puzzle. Fields are copied explicitly
@@ -25,11 +30,21 @@ export function toPublicPuzzle(puzzle: Puzzle, previousDate?: string | null): Pu
       category: round.category,
       difficulty: round.difficulty,
       statements: round.statements.map((s) => ({ text: s.text })),
+      ...(round.corrections
+        ? {
+            corrections: round.corrections.map(({ fingerprint, note }) =>
+              fingerprint === roundFingerprint(round) ? { fingerprint } : { fingerprint, note },
+            ),
+          }
+        : {}),
     })),
   });
 }
 
-/** Grade a choice and reveal the round's answers. `roundNumber` is 1-based. */
+/**
+ * Grade a choice and reveal the round's answers. `roundNumber` is 1-based. In a round with a known
+ * mistake every choice gets the point, and the reveal says what was wrong.
+ */
 export function buildAnswerResult(
   round: Round,
   roundNumber: number,
@@ -38,10 +53,12 @@ export function buildAnswerResult(
   const truths = round.statements.flatMap((s, i) =>
     i === round.lieIndex ? [] : [{ index: i, expansion: s.expansion, source: s.source }],
   );
+  const correction = ownCorrection(round);
   return AnswerResultSchema.parse({
     round: roundNumber,
     choice,
-    correct: choice === round.lieIndex,
+    correct: correction !== undefined || choice === round.lieIndex,
+    ...(correction !== undefined ? { correction } : {}),
     lieIndex: round.lieIndex,
     lieNote: round.lieNote,
     truths,

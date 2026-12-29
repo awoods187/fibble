@@ -1,6 +1,15 @@
-import { emptyStats, newGame, recordCompletion } from '@fibble/shared';
+import {
+  type AnswerResult,
+  emptyStats,
+  type GameState,
+  newGame,
+  type PublicRound,
+  recordCompletion,
+  roundFingerprint,
+} from '@fibble/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchPuzzle, hasPuzzle, submitAnswer } from '@/lib/client/api';
+import { findCorrections, findEarlierCorrections, saveCorrections } from '@/lib/client/corrections';
 import {
   isFirstVisit,
   loadGame,
@@ -126,5 +135,126 @@ describe('haptics', () => {
     vi.stubGlobal('navigator', {});
     vi.stubGlobal('window', { localStorage: fakeStorage() });
     expect(() => buzz('perfect')).not.toThrow();
+  });
+});
+
+describe('corrections (ADR 0021)', () => {
+  const DATE = '2026-11-25';
+  const note = 'Card 2 was true after all.';
+  const rounds: PublicRound[] = [1, 2, 3, 4, 5].map((round) => ({
+    round,
+    category: 'History',
+    difficulty: 2,
+    statements: [0, 1, 2].map((i) => ({ text: `Round ${round}, card ${i} `.padEnd(90, 'x') })),
+  }));
+  const fingerprint = roundFingerprint(rounds[0]!);
+  const answer = (round: number, correct: boolean): AnswerResult => ({
+    round,
+    choice: 0,
+    correct,
+    lieIndex: correct ? 0 : 1,
+    lieNote: 'Plausible.',
+    truths: ([0, 1, 2] as const)
+      .filter((i) => i !== (correct ? 0 : 1))
+      .map((index) => ({
+        index,
+        expansion: 'More.',
+        source: { title: 'A', url: 'https://en.wikipedia.org/wiki/A', revisionId: 1 },
+      })),
+  });
+  /** A finished day with only round 1 wrong. */
+  const finished: GameState = {
+    ...newGame(DATE, 2),
+    current: 5,
+    rounds: rounds.map((r, i) => ({
+      truths: [],
+      order: [0, 1, 2],
+      choice: 0,
+      fingerprint: roundFingerprint(r),
+      result: answer(i + 1, i > 0),
+    })),
+  };
+  const corrected = (correction: { fingerprint: string; note?: string }) =>
+    rounds.map((r, i) => (i === 0 ? { ...r, corrections: [correction] } : r));
+  const reply = (fn: () => Promise<Response>) => {
+    const mock = vi.fn(fn);
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  };
+  const offline = async () => {
+    throw new TypeError('offline');
+  };
+
+  beforeEach(() => vi.stubGlobal('window', { localStorage: fakeStorage() }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks nothing of the server when nothing was corrected', async () => {
+    const asked = reply(offline);
+    expect(await findCorrections(finished, rounds)).toEqual([]);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('waits for the next visit if a note cannot be fetched, without losing the others', async () => {
+    const second = { fingerprint: roundFingerprint(rounds[1]!), note };
+    const both = corrected({ fingerprint }).map((r, i) =>
+      i === 1 ? { ...r, corrections: [second] } : r,
+    );
+    reply(offline);
+    expect(await findCorrections(finished, both)).toMatchObject([{ round: 2, correction: note }]);
+    const asked = reply(async () =>
+      Response.json({ ...answer(1, true), lieIndex: 1, correction: note }),
+    );
+    expect(await findCorrections(finished, both)).toMatchObject([
+      { round: 1, correct: true, correction: note },
+      { round: 2 },
+    ]);
+    // It gives up in the end: a phone that just woke can leave a request hanging.
+    expect(asked).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it('fixes the saved game and its score, once, whichever tab gets there first', async () => {
+    saveGame(finished);
+    saveStats({ ...recordCompletion(emptyStats(), DATE, 4), histogram: [0, 0, 0, 0, 2, 0] });
+    const results = await findCorrections(finished, corrected({ fingerprint, note }));
+    for (let tab = 1; tab <= 2; tab++) {
+      saveCorrections(DATE, results);
+      expect(loadGame(DATE)?.rounds[0]!.result).toMatchObject({ correct: true, correction: note });
+      expect(loadStats()).toMatchObject({ perfectDays: 1, histogram: [0, 0, 0, 0, 1, 1] });
+    }
+  });
+
+  it('leaves the score history alone until the day is finished, and does nothing unsaved', async () => {
+    const results = await findCorrections(finished, corrected({ fingerprint, note }));
+    saveCorrections(DATE, results);
+    expect(loadGame(DATE)).toBeUndefined();
+    const fresh = newGame(DATE, 2).rounds.slice(1);
+    saveGame({ ...finished, rounds: [finished.rounds[0]!, ...fresh] });
+    saveCorrections(DATE, results);
+    expect(loadGame(DATE)?.rounds[0]!.result?.correction).toBe(note);
+    expect(loadStats()).toEqual(emptyStats());
+  });
+
+  it('looks at the last puzzle only if it was finished and can still be opened', async () => {
+    const asked = reply(async () => new Response('{}', { status: 404 }));
+    expect(await findEarlierCorrections(DATE)).toBeUndefined();
+    expect(asked).not.toHaveBeenCalled();
+    saveGame(finished);
+    expect(await findEarlierCorrections(DATE)).toBeUndefined();
+    expect(asked).toHaveBeenCalledOnce();
+
+    // The five rounds share a category here, which the public schema allows.
+    const day = (r: PublicRound[]) =>
+      reply(async () => Response.json({ date: DATE, puzzleNumber: 2, rounds: r }));
+    day(rounds);
+    expect(await findEarlierCorrections(DATE)).toBeUndefined();
+    day(corrected({ fingerprint, note }));
+    expect(await findEarlierCorrections(DATE)).toMatchObject({
+      date: DATE,
+      puzzleNumber: 2,
+      results: [{ round: 1, correction: note }],
+    });
   });
 });

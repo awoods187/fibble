@@ -189,6 +189,9 @@ Anonymous counts go to PostHog through our own `/api/event`
 3. Copy the **project API key** (starts with `phc_`) into Vercel as `POSTHOG_KEY`, Production only,
    and redeploy. Never use a personal API key (`phx_`), which can read the project.
 4. Play today's puzzle on the live site and check that events appear in PostHog's **Activity** view.
+   A full game sends 7, and the last can take 3 minutes to show. Use a browser with Do Not Track off:
+   with it on, or in Brave or DuckDuckGo, the game sends nothing. `navigator.doNotTrack` in the
+   browser's console says `'1'` when it's on.
 
 If nothing appears after a few minutes, find out which half is broken. PostHog answers "Ok" even to
 a wrong key, so neither the site nor its logs will show an error.
@@ -257,18 +260,26 @@ GROUP BY first_puzzle ORDER BY first_puzzle DESC
 For fool rates, count `round_answered` broken down by `puzzle`, `round` and `correct`. For
 share-driven arrivals, count `day_started` where `newPlayer` is true, broken down by `fromShare`.
 
-## Kill switch: replacing a live round
+## Kill switch: fixing a live round
 
 When a report is confirmed, swap that round for an approved spare in the same category
-([ADR 0015](adr/0015-kill-switch.md)). Run it from `fibble-content`:
+([ADR 0015](adr/0015-kill-switch.md)), or correct it and leave it up
+([ADR 0021](adr/0021-corrections.md)). Everyone who answered it gets the point either way. Run it from
+`fibble-content`:
 
 ```bash
-pnpm kill-switch --date 2027-01-15 --round 2 --reason "lie is true"                      # dry run
-pnpm kill-switch --date 2027-01-15 --round 2 --reason "lie is true" --spare <id> --apply # swap
+fix=(--date 2027-01-15 --round 2 --reason "lie is true" --note "Card 3 was true after all.")
+pnpm kill-switch "${fix[@]}"                        # dry run of a swap
+pnpm kill-switch "${fix[@]}" --spare <id> --apply   # swap it
+pnpm kill-switch "${fix[@]}" --keep                 # dry run of a correction, which needs no spare
+pnpm kill-switch "${fix[@]}" --keep --apply         # correct it
 ```
 
-The dry run shows the live round and the proposed spare, and prints the `--spare` id. After
-`--apply` the new round is live at once. Then commit `bank/`, `spares/` and `review-log/`.
+- **`--note` is what players read,** so write full sentences and end with a full stop. The game adds
+  that everyone gets the point. `--reason` is only for the review log.
+- **Swap an offensive round.** `--keep` leaves its cards up.
+- The dry run shows the live round and the proposed spare, and prints the `--spare` id. After
+  `--apply` the change is live at once. Then commit `bank/`, `spares/` and `review-log/`.
 
 Keep at least two spares per category. `pnpm spares` counts the usable ones, and
 `pnpm spares --approved out/approved.jsonl` sets approved rounds aside. Run it before

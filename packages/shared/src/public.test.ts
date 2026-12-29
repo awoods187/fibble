@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildAnswerResult, toPublicPuzzle } from './public';
+import { roundFingerprint } from './fingerprint';
 import { makePuzzle, makeRound } from './test/fixtures';
 
 const FORBIDDEN_KEYS = ['lieIndex', 'lieNote', 'expansion', 'source'];
@@ -46,6 +47,16 @@ describe('toPublicPuzzle', () => {
     expect('previousDate' in toPublicPuzzle(puzzle, null)).toBe(false);
   });
 
+  it('gives the note on cards that are gone, but only says that the current ones are faulty', () => {
+    const [first, ...rest] = makePuzzle().rounds;
+    const own = roundFingerprint(first!);
+    const old = { fingerprint: '00000000', note: 'Card 1 was wrong.' };
+    const corrections = [old, { fingerprint: own, note: 'Card 2 is the lie.' }];
+    const sent = toPublicPuzzle(makePuzzle({ rounds: [{ ...first!, corrections }, ...rest] }));
+    expect(sent.rounds[0]!.corrections).toEqual([old, { fingerprint: own }]);
+    expect('corrections' in sent.rounds[1]!).toBe(false);
+  });
+
   it('omits the sample flag when the puzzle has none', () => {
     expect('sample' in toPublicPuzzle(makePuzzle())).toBe(false);
   });
@@ -61,6 +72,17 @@ describe('buildAnswerResult', () => {
   it('marks a truth as wrong and still reveals the lie', () => {
     const r = buildAnswerResult(round, 1, 0);
     expect(r).toMatchObject({ correct: false, choice: 0, lieIndex: 2, lieNote: round.lieNote });
+  });
+
+  it('gives everyone the point in a faulty round, and says what was wrong', () => {
+    const note = 'Card 1 was wrong.';
+    const faulty = { ...round, corrections: [{ fingerprint: roundFingerprint(round), note }] };
+    expect(buildAnswerResult(faulty, 1, 0)).toMatchObject({ correct: true, correction: note });
+    // A replacement is graded as usual: its corrections are about cards that are gone.
+    const replacement = { ...round, corrections: [{ fingerprint: '00000000', note }] };
+    const graded = buildAnswerResult(replacement, 1, 0);
+    expect(graded.correct).toBe(false);
+    expect('correction' in graded).toBe(false);
   });
 
   it('reveals both truths with their sources and expansions', () => {

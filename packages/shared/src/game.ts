@@ -8,6 +8,7 @@ import {
   type LieIndex,
   LieIndexSchema,
   PuzzleDateSchema,
+  type PublicCorrection,
   type PublicRound,
 } from './schema';
 import { roundFingerprint } from './fingerprint';
@@ -122,6 +123,29 @@ export function reconcile(
   return state.rounds[state.current]?.result
     ? { state: nextRound(next), restarted: false }
     : { state: next, restarted: true };
+}
+
+/** Whether the cards now in a round have a known mistake, so every answer gets the point. */
+export const isFaulty = (round: PublicRound): boolean =>
+  round.corrections?.some((c) => c.fingerprint === roundFingerprint(round)) ?? false;
+
+/** The correction to a round the player has answered, if it came out after they did (ADR 0021). */
+export function newCorrection(r: RoundPlay, round: PublicRound): PublicCorrection | undefined {
+  if (!r.result || r.result.correction !== undefined) return undefined;
+  return round.corrections?.find((c) => c.fingerprint === r.fingerprint);
+}
+
+/**
+ * Give corrected rounds their new results. Rounds that already have a correction, or a different
+ * answer, are left alone, so the same corrections can be applied to a newer copy of the game.
+ */
+export function applyCorrections(state: GameState, results: AnswerResult[]): GameState {
+  return results.reduce((game, result) => {
+    const old = game.rounds[result.round - 1]?.result;
+    return old && old.correction === undefined && old.choice === result.choice
+      ? applyResult(game, result.round - 1, result)
+      : game;
+  }, state);
 }
 
 /** Mark a card as truth. Refused once locked, or if it would make all three truths. */
@@ -267,6 +291,19 @@ export function recordCompletion(
     perfectDays: stats.perfectDays + (dayScore === ROUNDS_PER_PUZZLE ? 1 : 0),
     histogram: stats.histogram.map((n, i) => (i === dayScore ? n + 1 : n)),
     lastCompletedDate: late ? last : date,
+  };
+}
+
+/**
+ * Move a finished day to its corrected score (ADR 0021). Corrections only ever add points, and
+ * streaks count days played, so nothing else changes.
+ */
+export function rescoreDay(stats: Stats, from: number, to: number): Stats {
+  if (from >= to || !stats.histogram[from]) return stats;
+  return {
+    ...stats,
+    perfectDays: stats.perfectDays + (to === ROUNDS_PER_PUZZLE ? 1 : 0),
+    histogram: stats.histogram.map((n, i) => (i === from ? n - 1 : i === to ? n + 1 : n)),
   };
 }
 

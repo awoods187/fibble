@@ -1,7 +1,7 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { type Puzzle, PuzzleSchema, type Round } from '@fibble/shared';
+import { type Puzzle, PuzzleSchema, type Round, roundFingerprint } from '@fibble/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ApprovedRound } from '../review/schemas';
 import {
@@ -11,7 +11,15 @@ import {
   readSpares,
   runKillSwitch,
 } from './run';
-import { countSpares, inUse, pickSpares, planSwap, spareFileName } from './swap';
+import {
+  countSpares,
+  inUse,
+  pickSpares,
+  planKeep,
+  planSwap,
+  spareFileName,
+  withCorrection,
+} from './swap';
 
 const EXAMPLE = resolve(import.meta.dirname, '../../../../content-example');
 const DATE = '2026-11-24';
@@ -55,11 +63,13 @@ function spare(id: string, category: Round['category']): ApprovedRound {
 }
 const HISTORY = 'History';
 const SCIENCE = 'Science & Nature';
+const NOTE = 'Card 3 was true after all.';
 
 describe('planSwap', () => {
   const base = async () => ({
     date: DATE,
     round: 2,
+    note: NOTE,
     stored: (await day()) as unknown,
     spares: [spare('hist', HISTORY), spare('sci', SCIENCE), spare('scib', SCIENCE)],
     bank: [await day()],
@@ -77,8 +87,35 @@ describe('planSwap', () => {
     expect(plan.before).toEqual(live.rounds[1]);
     expect(plan.puzzle).toEqual({
       ...live,
-      rounds: live.rounds.map((r, i) => (i === 1 ? plan.spare.round : r)),
+      rounds: live.rounds.map((r, i) =>
+        i === 1
+          ? { ...plan.spare.round, corrections: [{ fingerprint: roundFingerprint(r), note: NOTE }] }
+          : r,
+      ),
     });
+  });
+
+  it('keeps the notes for players who answered an even earlier version of the round', async () => {
+    const input = await base();
+    const first = planSwap(input);
+    if (!first.ok) throw new Error(first.reason);
+    const second = planSwap({ ...input, stored: first.puzzle, note: 'Wrong again.' });
+    if (!second.ok) throw new Error(second.reason);
+    expect(second.spare.roundId).toBe('scib');
+    expect(second.puzzle.rounds[1]!.corrections).toEqual([
+      { fingerprint: roundFingerprint((await day()).rounds[1]!), note: NOTE },
+      { fingerprint: roundFingerprint(first.spare.round), note: 'Wrong again.' },
+    ]);
+  });
+
+  it.each([
+    ['', /note can't be used/],
+    ['x'.repeat(301), /note can't be used/],
+    ['It was about the Nazis.', /note can't be used/],
+  ])('refuses the note "%.25s"', async (note, reason) => {
+    const no = { ok: false, reason: expect.stringMatching(reason) };
+    expect(planSwap({ ...(await base()), note })).toMatchObject(no);
+    expect(planKeep({ ...(await base()), note })).toMatchObject(no);
   });
 
   it('uses the spare it is told to, and refuses one from another category', async () => {
@@ -154,6 +191,27 @@ describe('planSwap', () => {
   });
 });
 
+describe('planKeep', () => {
+  it('changes only the round it corrects, and a new note replaces the old one', async () => {
+    const live = await day();
+    const change = { date: DATE, round: 2, note: NOTE, stored: live as unknown, now: NOW };
+    const plan = planKeep(change);
+    if (!plan.ok) throw new Error(plan.reason);
+    const fingerprint = roundFingerprint(live.rounds[1]!);
+    expect(plan.puzzle).toEqual({
+      ...live,
+      rounds: live.rounds.map((r, i) =>
+        i === 1 ? { ...r, corrections: [{ fingerprint, note: NOTE }] } : r,
+      ),
+    });
+    const again = planKeep({ ...change, stored: plan.puzzle, note: 'Clearer.' });
+    expect(again).toMatchObject({
+      puzzle: { rounds: { 1: { corrections: [{ fingerprint, note: 'Clearer.' }] } } },
+    });
+    expect(planKeep({ ...change, date: '2026-11-20' })).toMatchObject({ ok: false });
+  });
+});
+
 describe('pickSpares', () => {
   it('tops up each category, skipping rounds already set aside', () => {
     const existing = [spare('one', HISTORY)];
@@ -204,6 +262,7 @@ describe('runKillSwitch', () => {
       date: DATE,
       round: 2,
       reason: 'lie is true',
+      note: NOTE,
       apply: false,
       now: NOW,
       wait: async () => {},
@@ -223,7 +282,7 @@ describe('runKillSwitch', () => {
 
   it('swaps the round, then updates the bank, the spares and the review log', async () => {
     const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
-    if (r.status !== 'swapped') throw new Error(r.status);
+    if (r.status !== 'live') throw new Error(r.status);
     expect(r.warnings).toEqual([]);
     expect(db).toEqual(r.plan.puzzle);
     expect(await banked()).toEqual(r.plan.puzzle);
@@ -232,6 +291,7 @@ describe('runKillSwitch', () => {
       date: DATE,
       round: 2,
       reason: 'lie is true',
+      note: NOTE,
       removed: live.rounds[1],
       replacement: { roundId: 'sci', reviewedBy: 'Andy' },
     });
@@ -251,7 +311,7 @@ describe('runKillSwitch', () => {
     await writeFile(join(dir, 'bank', `${DATE}.json`), JSON.stringify(other));
     const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
     expect(r).toMatchObject({
-      status: 'swapped',
+      status: 'live',
       warnings: [expect.stringMatching(/bank file not updated.*differs from the live day/)],
     });
     expect(await banked()).toEqual(other);
@@ -272,7 +332,7 @@ describe('runKillSwitch', () => {
     await writeFile(join(dir, 'bank', '2027-03-02.json'), '{"half": ');
     await writeFile(join(dir, 'spares', 'broken.json'), '{}');
     const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
-    expect(r.status).toBe('swapped');
+    expect(r.status).toBe('live');
     expect(r.notices.join()).toMatch(/broken\.json is not an approved round/);
     expect(r.notices.join()).toMatch(/2027-03-02\.json can't be read/);
     await expect(readBank(options.bankDir)).rejects.toThrow(/2027-03-02/);
@@ -296,7 +356,7 @@ describe('runKillSwitch', () => {
       throw new Error('network');
     };
     const r = await runKillSwitch({ ...options, apply: true, spareId: 'sci' });
-    expect(r).toMatchObject({ status: 'swapped', warnings: [] });
+    expect(r).toMatchObject({ status: 'live', warnings: [] });
     expect(await banked()).toEqual(db);
     expect(await readSpares(options.sparesDir)).toEqual([]);
   });
@@ -353,7 +413,7 @@ describe('runKillSwitch', () => {
     expect((await swap()).status).toBe('unknown');
     options.store.replaceDay = working;
     options.now = new Date(NOW.getTime() + 60_000);
-    expect(await swap()).toMatchObject({ status: 'swapped', warnings: [] });
+    expect(await swap()).toMatchObject({ status: 'live', warnings: [] });
     expect(await banked()).toEqual(db);
   });
 
@@ -379,6 +439,47 @@ describe('runKillSwitch', () => {
     expect(db).toBe(live);
   });
 
+  describe('correcting a round that stays up', () => {
+    const correct = (more: Partial<KillSwitchOptions> = {}) =>
+      runKillSwitch({ ...options, keep: true, apply: true, ...more });
+    beforeEach(() => rm(join(dir, 'spares'), { recursive: true }));
+
+    it('needs no spare, updates the bank and records why', async () => {
+      expect((await correct({ apply: false })).status).toBe('planned');
+      expect(db).toBe(live);
+      const r = await correct();
+      if (r.status !== 'live') throw new Error(r.status);
+      expect(r.warnings).toEqual([]);
+      const corrected = live.rounds.map((x, i) => (i === 1 ? withCorrection(x, x, NOTE) : x));
+      expect(db).toEqual({ ...live, rounds: corrected });
+      expect(await banked()).toEqual(db);
+      expect(JSON.parse(await readFile(r.logFile, 'utf8'))).toMatchObject({
+        reason: 'lie is true',
+        note: NOTE,
+        corrected: live.rounds[1],
+      });
+      // It's still in the bank, so it isn't a removed round.
+      expect(await readRemovedRounds(options.logDir)).toEqual([]);
+    });
+
+    it('finishes the bank after a cut-off run, instead of correcting it twice', async () => {
+      await correct();
+      await writeFile(join(dir, 'bank', `${DATE}.json`), JSON.stringify(live));
+      expect(await correct({ apply: false })).toMatchObject({
+        status: 'refused',
+        reason: expect.stringMatching(/already live/),
+      });
+      expect(await correct()).toMatchObject({ status: 'finished', warnings: [] });
+      expect(await banked()).toEqual(db);
+      expect(await logs()).toHaveLength(1);
+    });
+
+    it('refuses a spare as well', async () => {
+      expect((await correct({ spareId: 'sci' })).status).toBe('refused');
+      expect(db).toBe(live);
+    });
+  });
+
   describe('when a spare went live but its records were lost', () => {
     beforeEach(() => {
       db = {
@@ -391,7 +492,7 @@ describe('runKillSwitch', () => {
       const b = spare('scib', SCIENCE);
       await writeFile(join(options.sparesDir, spareFileName(b)), JSON.stringify(b));
       const r = await runKillSwitch({ ...options, apply: true, spareId: 'scib' });
-      expect(r).toMatchObject({ status: 'swapped', warnings: [] });
+      expect(r).toMatchObject({ status: 'live', warnings: [] });
       expect(db).toMatchObject({ rounds: { 1: b.round } });
       expect(await banked()).toEqual(db);
     });
