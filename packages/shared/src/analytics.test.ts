@@ -7,6 +7,7 @@ import {
   roundSeconds,
   type SentEvents,
 } from './analytics';
+import { addDays, openDates } from './dates';
 import { chooseLie, newGame, startRound } from './game';
 import { GameEventSchema, MAX_EVENT_SECONDS } from './schema';
 
@@ -31,11 +32,16 @@ describe('markSent', () => {
 
   it('keeps only the newest days, and never sends for one it has forgotten', () => {
     let sent: SentEvents = {};
-    for (const date of ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07']) {
-      sent = markSent(sent, date, 'day_started')!;
-    }
-    expect(Object.keys(sent)).toEqual(['2027-01-05', '2027-01-06', '2027-01-07']);
-    expect(markSent(sent, '2027-01-04', 'day_started')).toBeUndefined();
+    for (let i = 0; i < 16; i++) sent = markSent(sent, addDays(DATE, i), 'day_started')!;
+    expect(Object.keys(sent)).toHaveLength(15);
+    expect(markSent(sent, DATE, 'day_started')).toBeUndefined();
+  });
+
+  it('remembers every day that can be played at once', () => {
+    let sent: SentEvents = {};
+    const open = openDates(new Date('2027-01-20T11:00:00Z'));
+    for (const date of open.toReversed()) sent = markSent(sent, date, 'archive_started')!;
+    expect(Object.keys(sent).sort()).toEqual(open);
   });
 });
 
@@ -84,6 +90,7 @@ describe('GameEventSchema', () => {
       // Any other day count would mark out one player's visits (ADR 0016).
       { event: 'day_started', date: DATE, newPlayer: false, fromShare: false, daysSinceFirst: 3 },
       { event: 'round_answered', date: DATE, round: 0, correct: true },
+      { event: 'archive_finished', date: DATE, score: 5, firstFinish: true },
     ]) {
       expect(GameEventSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }

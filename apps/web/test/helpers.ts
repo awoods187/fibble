@@ -2,14 +2,16 @@ import type { Puzzle } from '@fibble/shared';
 import { type ContentSource, EXAMPLE_CONTENT_DIR } from '@/lib/content';
 import { FileContentSource } from '@/lib/content/file-content-source';
 
-/** The sample days, with archive access off so date gating behaves like production. */
+/** The sample days, closing as real ones do in production. */
 export const productionLikeSource = () => new FileContentSource(EXAMPLE_CONTENT_DIR, false);
 export const exampleSource = () => new FileContentSource(EXAMPLE_CONTENT_DIR, true);
 
 /** A sample day served as if it were a real one, since samples are never counted. */
 export const realSource = (): ContentSource => ({
-  allowArchive: false,
+  allowClosed: false,
   listDates: () => productionLikeSource().listDates(),
+  puzzleNumbers: (dates) => productionLikeSource().puzzleNumbers(dates),
+  correctedDates: (dates) => productionLikeSource().correctedDates(dates),
   previousDate: (date) => productionLikeSource().previousDate(date),
   getPuzzle: async (date) => {
     const puzzle = await productionLikeSource().getPuzzle(date);
@@ -22,7 +24,14 @@ export const brokenSource = (): ContentSource => {
   const fail = async () => {
     throw new TypeError('secret-host refused');
   };
-  return { allowArchive: false, listDates: fail, previousDate: fail, getPuzzle: fail };
+  return {
+    allowClosed: false,
+    listDates: fail,
+    previousDate: fail,
+    puzzleNumbers: fail,
+    correctedDates: fail,
+    getPuzzle: fail,
+  };
 };
 
 export const FORBIDDEN_KEYS = ['lieIndex', 'lieNote', 'expansion', 'source', 'sources'];

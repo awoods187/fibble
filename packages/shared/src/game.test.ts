@@ -18,6 +18,8 @@ import {
   newCorrection,
   newGame,
   nextRound,
+  openedFrom,
+  progress,
   previousDate,
   reconcile,
   recordCompletion,
@@ -129,6 +131,33 @@ describe('round mechanics', () => {
   });
 });
 
+describe('archive games (ADR 0022)', () => {
+  const game = newGame('2026-11-24', 1);
+  const finished = {
+    ...game,
+    rounds: game.rounds.map((r, i) => ({ ...r, result: result(i + 1, 0, 0) })),
+  };
+
+  it('decides whether an unfinished game counts by where it was last opened', () => {
+    const past = openedFrom(game, 'archive');
+    expect(past.archive).toBe(true);
+    expect(GameStateSchema.parse(past)).toEqual(past);
+    expect(openedFrom(past, 'today').archive).toBeUndefined();
+  });
+
+  it('never changes that for a finished game', () => {
+    expect(openedFrom(finished, 'archive').archive).toBeUndefined();
+    const past = { ...finished, archive: true as const };
+    expect(openedFrom(past, 'today').archive).toBe(true);
+  });
+
+  it('says how far a game got', () => {
+    const marked = markTruth(game, 0, 1);
+    expect(marked.ok && progress(marked.state)).toBe('started');
+    expect([undefined, game, finished].map(progress)).toEqual(['new', 'new', 'finished']);
+  });
+});
+
 describe('streaks and stats', () => {
   it('builds a streak over consecutive days and records the histogram', () => {
     let s = recordCompletion(emptyStats(), '2026-11-25', 5);
@@ -222,7 +251,7 @@ describe('dayChange: a page left open past midnight', () => {
     expect(dayChange(results, '2026-11-26', back)).toBe('reload');
     expect(dayChange(welcome, '2026-11-26', back)).toBe('reload');
     expect(dayChange(shown, '2026-11-26', back)).toBe('offer');
-    // Two days on, the server no longer checks its answers.
+    // Two days on, it no longer counts.
     expect(dayChange(shown, '2026-11-27', back)).toBe('reload');
   });
 

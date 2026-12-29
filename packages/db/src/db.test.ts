@@ -48,6 +48,21 @@ describe('PuzzleStore', () => {
     await expect(new PuzzleStore(bad.sql).listDates()).rejects.toThrow(/Unexpected date/);
   });
 
+  it('reads puzzle numbers without the puzzles', async () => {
+    const { sql, calls } = fakeSql([[{ date: '2026-11-24', number: 1 }]]);
+    const dates = ['2026-11-24', '2026-11-25'];
+    expect(await new PuzzleStore(sql).puzzleNumbers(dates)).toEqual(new Map([['2026-11-24', 1]]));
+    expect(calls[0]?.text).not.toMatch(/SELECT .*\bpuzzle\b(?!->>)/);
+    expect(calls[0]?.values).toEqual([dates]);
+  });
+
+  it('finds which days have had a round corrected', async () => {
+    const { sql, calls } = fakeSql([[{ date: '2026-11-24' }]]);
+    const dates = ['2026-11-24', '2026-11-25'];
+    expect(await new PuzzleStore(sql).correctedDates(dates)).toEqual(['2026-11-24']);
+    expect(calls[0]?.values).toEqual([dates]);
+  });
+
   it('finds the last published date before a day, or null', async () => {
     const { sql, calls } = fakeSql([[{ date: '2026-11-22' }], [{ date: null }]]);
     const store = new PuzzleStore(sql);

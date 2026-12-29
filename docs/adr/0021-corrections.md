@@ -1,6 +1,6 @@
 # ADR 0021: Corrections give everyone the point and say what was wrong
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0022](0022-archive.md) keeps days open for longer, so corrections reach further back.
 - **Date:** 2026-12-29
 
 ## Context
@@ -23,25 +23,27 @@ Andy decided: everyone gets the point, and the reveal shows a short correction. 
   one's note.
 - **What players see:**
 
-  | Player                           | Swapped                        | Kept                                         |
-  | -------------------------------- | ------------------------------ | -------------------------------------------- |
-  | Hasn't answered                  | The new round, graded as usual | A line saying it's faulty; any answer scores |
-  | Answered, and comes back         | The point, and the note        | The point, and the note                      |
-  | Finished, and plays the next day | The note above the new game    | The note above the new game                  |
+  | Player                          | Swapped                        | Kept                                         |
+  | ------------------------------- | ------------------------------ | -------------------------------------------- |
+  | Hasn't answered                 | The new round, graded as usual | A line saying it's faulty; any answer scores |
+  | Answered, and comes back        | The point, and the note        | The point, and the note                      |
+  | Finished, and opens another day | The note above that day's game | The note above that day's game               |
 
 - **The note stays on the server while its cards can still be answered,** because it can give the lie
   away. The puzzle only says that the round is faulty. The note comes with the answer.
 - **The saved game shows first, and corrections follow.** A slow request never keeps a player waiting.
   They're applied to what is saved at that moment, so two open tabs count a correction once.
+- **`GET /api/corrections` names the open days with a mistake.** The daily page asks on each visit, then
+  looks only at those its player finished. It works on days with no puzzle too.
 - **The score history is corrected too.** The day moves to its new score. Streaks count days played,
   so they don't change.
 
 ## Consequences
 
-- Someone who skips the next day never sees the note, and their score stays as it was. Days close
-  soon after, so there's nothing left to ask.
+- Someone who doesn't come back before the day closes never sees the note, and their score stays as it
+  was.
 - A result that was already shared keeps its old squares.
-- A returning player who finished the last puzzle makes one more request, to look for corrections.
+- A returning player makes one more small request, to look for corrections.
 - After a correction, `round_answered` says `correct` for every answer to a kept round, so leave that
   round out of fool rates.
 - A page opened before this shipped can't read a corrected puzzle, and asks its player to try again

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Puzzle, PuzzleSchema } from '@fibble/shared';
-import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { EXAMPLE_CONTENT } from './servers';
 
 export { expect };
@@ -76,6 +76,51 @@ export async function leaveReveal(page: Page, round: number, found: boolean) {
   await expect(page.getByRole('status').first()).toHaveText(found ? '✓ You found it' : '✗ Fibbed!');
   await expect(card(page, lieIn(round))).toHaveAccessibleName(/the fib/);
   await page.getByRole('button', { name: round === 5 ? 'See results' : 'Next round' }).click();
+}
+
+/** Pick the first card in every round left to play. */
+export async function playFrom(page: Page, round: number) {
+  for (let n = round; n <= 5; n++) {
+    await expect(roundHeading(page, n)).toBeVisible();
+    await answer(page);
+    await page.getByRole('button', { name: n === 5 ? 'See results' : 'Next round' }).click();
+  }
+  await expect(page.getByRole('button', { name: 'Share' })).toBeVisible();
+}
+
+/** Answer the round on screen with its first card. */
+export async function answer(page: Page) {
+  await page.getByRole('button', { name: 'List view' }).click();
+  await page.getByRole('radio').first().check();
+  await page.getByRole('button', { name: 'Lock in' }).click();
+  await expect(page.getByRole('button', { name: /See results|Next round/ })).toBeVisible();
+}
+
+/** Leave the page open, and come back to it at another time, as when switching apps. */
+export async function comeBackAt(page: Page, time: string) {
+  const show = (state: 'visible' | 'hidden') =>
+    page.evaluate((now) => {
+      Object.defineProperty(document, 'visibilityState', { get: () => now, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  await show('hidden');
+  await page.clock.setSystemTime(time);
+  await show('visible');
+}
+
+/**
+ * Keep answers to a round waiting, as a phone's network can when it wakes: all of them, or only
+ * the first `times`. Returns how to let them go.
+ */
+export async function hold(page: Page, round: number, times?: number): Promise<() => void> {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  const wait = async (route: Route) => {
+    await held;
+    await route.fallback();
+  };
+  await page.route(`**/round/${round}/answer`, wait, times === undefined ? {} : { times });
+  return release;
 }
 
 export const expectScore = (page: Page, score: number) =>

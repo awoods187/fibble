@@ -4,6 +4,7 @@ import {
   allowPlainHttp,
   expect,
   expectScore,
+  hold,
   leaveReveal,
   lieIn,
   openGame,
@@ -21,6 +22,9 @@ const fingerprint = roundFingerprint(FAULTY);
 
 /** Serve the day with round 3 corrected: still up, or replaced by other cards. */
 async function correctRound3(page: Page, kind: 'kept' | 'replaced') {
+  await page.route('**/api/corrections', (route) =>
+    route.fulfill({ json: { dates: [puzzle.date] } }),
+  );
   await page.route(`**/api/puzzle/${puzzle.date}`, async (route) => {
     const response = await route.fetch();
     const day = (await response.json()) as PublicPuzzle;
@@ -38,17 +42,6 @@ async function correctRound3(page: Page, kind: 'kept' | 'replaced') {
     const answer = (await response.json()) as AnswerResult;
     await route.fulfill({ response, json: { ...answer, correct: true, correction: NOTE } });
   });
-}
-
-/** Keep an answer waiting, as a phone's network can when it wakes. Returns how to let it go. */
-async function hold(page: Page, round: number): Promise<() => void> {
-  let release = () => {};
-  const held = new Promise<void>((done) => (release = done));
-  await page.route(`**/round/${round}/answer`, async (route) => {
-    await held;
-    await route.fallback();
-  });
-  return release;
 }
 
 async function pick(page: Page, card: number) {
@@ -135,6 +128,18 @@ test('the next day says what was wrong with yesterday, and fixes the score', asy
   await (await asked).finished();
   await expect(page.getByRole('heading', { name: /^Round 1/ })).toBeVisible();
   await expect(notice).toBeHidden();
+});
+
+test('a day with no puzzle still says what was wrong with an earlier one', async ({ page }) => {
+  await openGame(page);
+  await playDay(page);
+  await correctRound3(page, 'kept');
+  await page.clock.setSystemTime('2026-11-28T13:00:00Z');
+  await page.reload();
+  await expect(page.getByText('No Fibble today.')).toBeVisible();
+  await expect(page.getByText(`round 3: ${NOTE}`)).toBeVisible();
+  const stats = await page.evaluate(() => JSON.parse(localStorage.getItem('fibble:stats') ?? '{}'));
+  expect(stats).toMatchObject({ played: 1, histogram: [0, 0, 0, 0, 0, 1] });
 });
 
 test('a slow correction never hides a finished game', async ({ page }) => {

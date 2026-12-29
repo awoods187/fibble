@@ -240,7 +240,22 @@ export const GameEventSchema = z.discriminatedUnion('event', [
   }),
   z.strictObject({ event: z.literal('result_shared'), date: PuzzleDateSchema }),
   z.strictObject({ event: z.literal('source_opened'), date: PuzzleDateSchema }),
+  // Archive games have their own events, so the ones above stay about each day's own players.
+  z.strictObject({
+    event: z.literal('archive_started'),
+    date: PuzzleDateSchema,
+    /** This browser's first visit. */
+    newPlayer: z.boolean(),
+  }),
+  z.strictObject({
+    event: z.literal('archive_finished'),
+    date: PuzzleDateSchema,
+    score: z.int().min(0).max(ROUNDS_PER_PUZZLE),
+  }),
 ]);
+
+/** GET /api/corrections: the open days on which a mistake was found (ADR 0021). */
+export const CorrectedDatesSchema = z.strictObject({ dates: z.array(PuzzleDateSchema) });
 
 /**
  * A player saw our error page (ADR 0020). It has no date, because the puzzle may be what failed.

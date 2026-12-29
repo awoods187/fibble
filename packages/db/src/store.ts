@@ -53,6 +53,23 @@ export class PuzzleStore {
     return found === null ? null : asDateString(found);
   }
 
+  /** The puzzle numbers of those dates that have a puzzle, without reading the puzzles. */
+  async puzzleNumbers(dates: string[]): Promise<Map<string, number>> {
+    const rows = await this.sql`
+      SELECT to_char(date, 'YYYY-MM-DD') AS date, (puzzle->>'puzzleNumber')::int AS number
+      FROM puzzles WHERE date = ANY(${dates}::date[])`;
+    return new Map(rows.map((r) => [asDateString(r.date), Number(r.number)]));
+  }
+
+  /** Those of the dates whose puzzle has had a round corrected (ADR 0021). */
+  async correctedDates(dates: string[]): Promise<string[]> {
+    const rows = await this.sql`
+      SELECT to_char(date, 'YYYY-MM-DD') AS date FROM puzzles
+      WHERE date = ANY(${dates}::date[]) AND jsonb_path_exists(puzzle, '$.rounds[*].corrections')
+      ORDER BY date`;
+    return rows.map((r) => asDateString(r.date));
+  }
+
   /** Stored puzzles for some dates, keyed by date (to compare before publishing). */
   async getDays(dates: string[]): Promise<Map<string, unknown>> {
     if (!dates.length) return new Map();

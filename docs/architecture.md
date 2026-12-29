@@ -65,10 +65,10 @@ Defined in [`packages/shared/src/schema.ts`](../packages/shared/src/schema.ts):
 ## Date gating
 
 A date is **released** once it has started in UTC+14, the earliest time zone on Earth, so
-nobody can fetch tomorrow early from anywhere. A date is **archived** once it ended
-everywhere (UTC-12) more than 24 hours ago; archived dates are refused unless the content
-source allows archive access. Unreleased and missing dates return the same 404, so the API
-never reveals whether a future puzzle exists.
+nobody can fetch tomorrow early from anywhere. It **closes** 7 days after it ended
+everywhere (UTC-12), and is then refused. Until then it can be played from `/archive`
+([ADR 0022](adr/0022-archive.md)). Unreleased, closed and missing dates return the same 404, so the
+API never reveals whether a future puzzle exists. For now the first five puzzles don't close.
 
 All route handlers go through `getPlayablePuzzle` in
 [`apps/web/src/lib/puzzle-service.ts`](../apps/web/src/lib/puzzle-service.ts), so no endpoint
@@ -76,14 +76,15 @@ can skip the gate.
 
 ## API
 
-| Endpoint                                 | Returns                                                                                                                   | Status  |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `GET /api/puzzle/:date`                  | `PublicPuzzle` with the previous puzzle's date, or 404 for unreleased, archived or missing dates; 400 for malformed dates | Built   |
-| `POST /api/puzzle/:date/round/:n/answer` | `AnswerResult` for `{ "choice": 0 \| 1 \| 2 }`; 409 if the round was replaced (ADR 0015)                                  | Built   |
-| `GET /api/puzzle/:date/stats`            | Per-round fool rates, after finishing                                                                                     | Planned |
-| `POST /api/event`                        | Counts an anonymous game event in PostHog; no player ID, IP or user agent (ADR 0016)                                      | Built   |
-| `GET /api/health`                        | `{ "ok": true }`, or 503 when the database doesn't answer; for an uptime service (ADR 0020)                               | Built   |
-| `POST /api/report`                       | Stores a problem report (fixed reasons, nothing about the player; ADR 0014)                                               | Built   |
+| Endpoint                                 | Returns                                                                                                                 | Status  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- |
+| `GET /api/puzzle/:date`                  | `PublicPuzzle` with the previous puzzle's date, or 404 for unreleased, closed or missing dates; 400 for malformed dates | Built   |
+| `POST /api/puzzle/:date/round/:n/answer` | `AnswerResult` for `{ "choice": 0 \| 1 \| 2 }`; 409 if the round was replaced (ADR 0015)                                | Built   |
+| `GET /api/puzzle/:date/stats`            | Per-round fool rates, after finishing                                                                                   | Planned |
+| `GET /api/corrections`                   | The dates of open days with a corrected round, and nothing about what was wrong (ADR 0021)                              | Built   |
+| `POST /api/event`                        | Counts an anonymous game event in PostHog; no player ID, IP or user agent (ADR 0016)                                    | Built   |
+| `GET /api/health`                        | `{ "ok": true }`, or 503 when the database doesn't answer; for an uptime service (ADR 0020)                             | Built   |
+| `POST /api/report`                       | Stores a problem report (fixed reasons, nothing about the player; ADR 0014)                                             | Built   |
 
 A determined player can call the answer endpoint to peek. That only spoils their own game,
 which is acceptable for a casual daily (PRD section 6).
@@ -93,8 +94,8 @@ which is acceptable for a casual daily (PRD section 6).
 The app depends on a `ContentSource` interface, not on storage:
 
 - `FileContentSource` reads one JSON file per day from a folder. It powers local dev and
-  tests using `content-example/`, with archive access on so the past sample days load.
-- `PostgresContentSource` reads published days from Neon in production, with no archive access.
+  tests using `content-example/`, whose sample days never close.
+- `PostgresContentSource` reads published days from Neon in production.
 
 `DATABASE_URL` decides: set means Postgres, empty means files.
 

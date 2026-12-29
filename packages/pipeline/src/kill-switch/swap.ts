@@ -2,7 +2,7 @@ import {
   CATEGORIES,
   type Category,
   CorrectionSchema,
-  isDateArchived,
+  isDateClosed,
   isDateReleased,
   isValidDateString,
   type Puzzle,
@@ -90,7 +90,7 @@ function findLiveRound(
   if (!isDateReleased(date, now)) {
     return no(`${date} isn't live yet: fix its bank file and run publish-days instead`);
   }
-  if (isDateArchived(date, now)) return no(`${date} is over: players can't open it any more`);
+  if (isDateClosed(date, now)) return no(`${date} is over: players can't open it any more`);
   if (input.stored === undefined) return no(`${date} isn't in the database`);
   const live = PuzzleSchema.safeParse(input.stored);
   if (!live.success) return no(`the stored puzzle for ${date} fails the schema`);

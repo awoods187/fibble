@@ -9,7 +9,7 @@ const FILE_RE = /^(\d{4}-\d{2}-\d{2})\.json$/;
 export class FileContentSource implements ContentSource {
   constructor(
     private readonly dir: string,
-    readonly allowArchive: boolean,
+    readonly allowClosed: boolean,
   ) {}
 
   async getPuzzle(date: string): Promise<Puzzle | null> {
@@ -35,5 +35,14 @@ export class FileContentSource implements ContentSource {
 
   async previousDate(date: string): Promise<string | null> {
     return (await this.listDates()).findLast((d) => d < date) ?? null;
+  }
+
+  async puzzleNumbers(dates: string[]): Promise<Map<string, number>> {
+    const puzzles = await Promise.all(dates.map((d) => this.getPuzzle(d)));
+    return new Map(puzzles.flatMap((p) => (p ? [[p.date, p.puzzleNumber] as const] : [])));
+  }
+  async correctedDates(dates: string[]): Promise<string[]> {
+    const puzzles = await Promise.all(dates.map((d) => this.getPuzzle(d)));
+    return puzzles.flatMap((p) => (p?.rounds.some((r) => r.corrections) ? [p.date] : []));
   }
 }

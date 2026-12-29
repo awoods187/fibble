@@ -9,13 +9,13 @@ import { MAX_EVENT_SECONDS, PuzzleDateSchema, RETENTION_DAYS, type RetentionDay 
  */
 
 /**
- * Which events this browser has already sent, by puzzle date. Kept in localStorage. Several days
- * are kept because yesterday's tab can still be open, and must not make today count twice.
+ * Which events this browser has already sent, by puzzle date. Kept in localStorage, for as many
+ * days as can be played at once: today's, the archive's and the ones kept open (ADR 0022).
  */
 export const SentEventsSchema = z.record(PuzzleDateSchema, z.array(z.string()));
 export type SentEvents = z.infer<typeof SentEventsSchema>;
 
-const SENT_DAYS_KEPT = 3;
+const SENT_DAYS_KEPT = 15;
 
 /** Record `key` as sent for `date`. Returns undefined if it was already, or is too old to know. */
 export function markSent(sent: SentEvents, date: string, key: string): SentEvents | undefined {

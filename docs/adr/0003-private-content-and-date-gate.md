@@ -1,6 +1,6 @@
 # ADR 0003: Private content repo and a date-gated API
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0022](0022-archive.md) keeps days open for longer.
 - **Date:** 2026-11-24
 
 ## Context

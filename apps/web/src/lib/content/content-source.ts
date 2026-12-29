@@ -16,6 +16,10 @@ export interface ContentSource {
   listDates(): Promise<string[]>;
   /** The last date before `date` that has a puzzle, or null. */
   previousDate(date: string): Promise<string | null>;
-  /** Whether dates more than 1 day old may be served (archive access). */
-  readonly allowArchive: boolean;
+  /** The puzzle numbers of those dates that have a puzzle. */
+  puzzleNumbers(dates: string[]): Promise<Map<string, number>>;
+  /** Those of the dates whose puzzle has had a round corrected (ADR 0021). */
+  correctedDates(dates: string[]): Promise<string[]>;
+  /** Whether days that have closed (`isDateClosed`) may still be served, as sample days are. */
+  readonly allowClosed: boolean;
 }

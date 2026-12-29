@@ -43,6 +43,13 @@ afterEach(() => {
 });
 
 describe('POST /api/event', () => {
+  it('counts an archive game under its own name', async () => {
+    const { captured, post } = setup();
+    const event = { event: 'archive_finished', date: DATE, score: 4 };
+    expect((await post(event)).res.status).toBe(202);
+    expect(captured).toEqual([['archive_finished', { date: DATE, score: 4, puzzle: 1 }]]);
+  });
+
   it('passes on the event with its puzzle number and category, after replying', async () => {
     const { captured, post } = setup();
     const { res, sentBeforeReply } = await post(ANSWERED);

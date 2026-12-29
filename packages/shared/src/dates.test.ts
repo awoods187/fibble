@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDays,
   daysBetween,
-  isDateArchived,
+  formatPuzzleDate,
+  isDateClosed,
   isDateReleased,
   isValidDateString,
   puzzleNumber,
   LAUNCH_DATE,
+  openDates,
   utcDateString,
 } from './dates';
 
@@ -46,20 +49,56 @@ describe('isDateReleased', () => {
   });
 });
 
-describe('isDateArchived', () => {
-  // 2026-11-24 ends in UTC-12 at 2026-11-25T12:00Z; archived 24h later.
+describe('isDateClosed', () => {
+  // 2026-11-24 ends in UTC-12 at 2026-11-25T12:00Z, and closes 7 days later.
   const date = '2026-11-24';
 
-  it('is false while the date is still today somewhere', () => {
-    expect(isDateArchived(date, new Date('2026-11-25T11:59:59Z'))).toBe(false);
+  it('is false until the date ended 7 days ago everywhere', () => {
+    expect(isDateClosed(date, new Date('2026-11-25T12:00:00Z'))).toBe(false);
+    expect(isDateClosed(date, new Date('2026-12-02T11:59:59.999Z'))).toBe(false);
   });
 
-  it('is false during the one-day grace period', () => {
-    expect(isDateArchived(date, new Date('2026-11-26T11:59:59.999Z'))).toBe(false);
+  it('is true from then on', () => {
+    expect(isDateClosed(date, new Date('2026-12-02T12:00:00.000Z'))).toBe(true);
   });
 
-  it('is true once the grace period ends', () => {
-    expect(isDateArchived(date, new Date('2026-11-26T12:00:00.000Z'))).toBe(true);
+  it('keeps the first five puzzles open for now, and no others (ADR 0022)', () => {
+    const later = new Date('2027-06-01T12:00:00Z');
+    const closed = ['2026-12-28', '2026-12-29', '2027-01-02', '2027-01-03'].map((d) =>
+      isDateClosed(d, later),
+    );
+    expect(closed).toEqual([true, false, false, true]);
+  });
+});
+
+describe('openDates', () => {
+  it('lists the last 7 days, wherever the player is', () => {
+    const open = (time: string) => {
+      const dates = openDates(new Date(time));
+      return [dates[0], dates.at(-1), dates.length];
+    };
+    expect(open('2026-11-25T05:30:00Z')).toEqual(['2026-11-17', '2026-11-25', 9]);
+    // Tomorrow starts at 10:00 UTC, and the oldest day closes at 12:00.
+    expect(open('2026-11-25T10:00:00Z')).toEqual(['2026-11-17', '2026-11-26', 10]);
+    expect(open('2026-11-25T12:00:00Z')).toEqual(['2026-11-18', '2026-11-26', 9]);
+  });
+
+  it('adds the first five puzzles once they are out, each listed once and in order', () => {
+    expect(openDates(new Date('2026-12-30T12:00:00Z')).slice(-3)).toEqual([
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+    ]);
+    const dates = openDates(new Date('2027-01-20T12:00:00Z'));
+    expect(dates.slice(0, 6)).toEqual([
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-02',
+      '2027-01-13',
+    ]);
+    expect(dates).toHaveLength(14);
   });
 });
 
@@ -68,6 +107,19 @@ describe('daysBetween', () => {
     expect(daysBetween('2026-12-29', '2027-01-05')).toBe(7);
     expect(daysBetween('2027-01-05', '2027-01-05')).toBe(0);
     expect(daysBetween('2027-01-05', '2027-01-04')).toBe(-1);
+  });
+});
+
+describe('addDays', () => {
+  it('goes either way, across month and year ends', () => {
+    expect(addDays('2026-12-29', 5)).toBe('2027-01-03');
+    expect(addDays('2027-03-01', -1)).toBe('2027-02-28');
+  });
+});
+
+describe('formatPuzzleDate', () => {
+  it('names the calendar day in any time zone', () => {
+    expect(formatPuzzleDate('2026-12-29')).toBe('Tue, Dec 29');
   });
 });
 

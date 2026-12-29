@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, openGame, roundHeading, test } from './fixtures';
+import { answer, comeBackAt, expect, openGame, playFrom, roundHeading, test } from './fixtures';
 
 /**
  * Pages left open into another day, and days with no puzzle (ADR 0019). openGame starts at noon on
@@ -15,46 +15,6 @@ const stat = (page: Page, name: string) =>
     .locator('dl > div')
     .filter({ has: page.getByText(name, { exact: true }) })
     .locator('dd');
-
-/** Let tests hide the page, as switching apps does. */
-test.beforeEach(({ page }) =>
-  page.addInitScript(() => {
-    let state = 'visible';
-    Object.defineProperty(document, 'visibilityState', { get: () => state });
-    window.addEventListener('test:visibility', (e) => {
-      state = (e as CustomEvent<string>).detail;
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-  }),
-);
-const setVisibility = (page: Page, state: 'visible' | 'hidden') =>
-  page.evaluate(
-    (detail) => void window.dispatchEvent(new CustomEvent('test:visibility', { detail })),
-    state,
-  );
-
-/** Leave the page open, and come back to it at another time. */
-async function comeBackAt(page: Page, time: string) {
-  await setVisibility(page, 'hidden');
-  await page.clock.setSystemTime(time);
-  await setVisibility(page, 'visible');
-}
-
-/** Pick the first card in every round left to play. */
-async function playFrom(page: Page, round: number) {
-  for (let n = round; n <= 5; n++) {
-    await expect(roundHeading(page, n)).toBeVisible();
-    await answer(page);
-    await page.getByRole('button', { name: n === 5 ? 'See results' : 'Next round' }).click();
-  }
-  await expect(page.getByText('Today you learned')).toBeVisible();
-}
-async function answer(page: Page) {
-  await page.getByRole('button', { name: 'List view' }).click();
-  await page.getByRole('radio').first().check();
-  await page.getByRole('button', { name: 'Lock in' }).click();
-  await expect(page.getByRole('button', { name: /See results|Next round/ })).toBeVisible();
-}
 
 const noPuzzleOn = (page: Page, date: string) =>
   page.route(`**/api/puzzle/${date}`, (route) => route.fulfill({ status: 404, json: {} }));
@@ -91,6 +51,18 @@ test("yesterday's half-finished game can still be finished for the streak", asyn
   await expect(number(page, 3)).toBeVisible();
   await playFrom(page, 1);
   await expect(stat(page, 'Streak')).toHaveText('2');
+});
+
+test('a game finished days late, on a page never left, does not count', async ({ page }) => {
+  await openGame(page);
+  await answer(page);
+  await page.getByRole('button', { name: 'Next round' }).click();
+  // Four days on, with the page on screen all along.
+  await page.clock.setSystemTime('2026-11-29T17:00:00Z');
+  await playFrom(page, 2);
+  await expect(page.getByText('Past puzzles don’t count towards your streak')).toBeVisible();
+  await expect(page.getByText('Score history', { exact: true })).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('fibble:stats'))).toBeNull();
 });
 
 test('a game with nothing marked yet is kept too, until it is too old', async ({ page }) => {

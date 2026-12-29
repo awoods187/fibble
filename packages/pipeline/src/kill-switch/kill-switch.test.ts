@@ -129,7 +129,7 @@ describe('planSwap', () => {
 
   it.each([
     ['2026-11-26', /isn't live yet/],
-    ['2026-11-20', /is over/],
+    ['2026-11-14', /is over/],
     ['2026-02-30', /not a real date/],
   ])('refuses %s', async (date, reason) => {
     const plan = planSwap({ ...(await base()), date });
