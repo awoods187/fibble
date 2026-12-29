@@ -37,6 +37,8 @@ pnpm rating report --key out/rate.key.json --ratings <download> --verified …  
 pnpm build
 pnpm format              # Prettier write; CI runs format:check
 pnpm check:secrets       # secret scan of committable files (CI also scans the built bundle)
+pnpm check:puzzles       # fails if a real puzzle could be committed here
+pnpm hooks:install       # once per clone: run both checks before every commit
 pnpm db:check --role reader|publisher   # connection + privilege check (via op run)
 pnpm kill-switch --date <live day> --round 2 --reason "…"   # replace a live round; dry run unless --apply
 pnpm spares --approved <file> --dry-run   # set approved rounds aside for the kill switch
@@ -67,7 +69,8 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
 2. **Never commit real puzzles.** Real and future puzzle data belongs in the private
    `fibble-content` repo. Only `content-example/` (marked `"sample": true`) is public. As a safety
    net, `bank/`, `spares/` and `review-log/` are git-ignored everywhere, and `content/` at the root;
-   a test in `tools/security` fails on puzzle content in any other JSON or JSONL file.
+   `pnpm check:puzzles` fails on puzzle content in any other JSON or JSONL file. Real prompts are
+   private too: only `packages/pipeline/prompts/example-*/` can be committed.
 3. **The Zod schema is the source of truth.** Types are `z.infer`'d from
    `packages/shared/src/schema.ts`. Don't hand-write parallel interfaces; change the schema
    and let the compiler find every caller.
@@ -101,8 +104,8 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
     time, `maxlag`, backoff and an on-disk cache. Tests use a fake `fetch`, never the network.
 12. **Security.** Read [docs/security.md](docs/security.md) before touching auth, env vars,
     API routes or workflows. Never open `.env` files other than `.env.example`, never print
-    env values, and run `pnpm check:secrets` and `pnpm --filter @fibble/security test` (it looks for
-    real puzzles) before committing. New workflow actions are
+    env values, and run `pnpm check:secrets` and `pnpm check:puzzles` before committing. The
+    pre-commit hook does both, once `pnpm hooks:install` has run. New workflow actions are
     pinned to a full commit SHA. AGENTS.md repeats these rules for other coding agents.
 13. **Spending money.** Every Claude call goes through `LlmClient` (`src/llm.ts`) with a
     `Budget`; tests use a fake client and never call the API. Paid commands take `--budget`

@@ -654,6 +654,10 @@ would notice a real puzzle, and that the secret scanner missed 6 of 9 fake keys.
   few real passwords that the old rule caught. The old rule is now unchanged, and each case has a test.
 - **The scanner caught its author:** one new test spelled out a fake key instead of building it.
 
+The next PR added a pre-commit hook for both checks, and ignored private prompts. The hook doesn't
+run the test suite: git points a hook's commands at the real repo's index, and some of these tests
+build scratch repos, so they could have written to the real one.
+
 ### Follow-up: alerts
 
 Problem reports, errors and outages now lead to an email ([ADR 0020](adr/0020-alerts.md)). Claude

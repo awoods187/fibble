@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { committableFiles, stagedText } from './sources';
+import { committableFiles, stagedFiles, stagedText } from './sources';
 
 /**
- * Finds real puzzles that could be committed here (CLAUDE.md rule 2). Only a test uses it, never
- * `check:secrets`: the private repo runs that command on itself, and is full of real puzzles.
+ * Finds real puzzles that could be committed here (CLAUDE.md rule 2). A test and
+ * `check:puzzles` use it, never `check:secrets`: the private repo runs that command on itself, and is full of real puzzles.
  *
  * It goes by shape rather than `PuzzleSchema`, so a puzzle with a mistake in it still counts.
  */
@@ -75,13 +75,17 @@ async function textOnDisk(path: string): Promise<string | undefined> {
   }
 }
 
-/** Committable JSON and JSONL files with a real puzzle in them. Names only, safe for CI logs. */
-export async function realPuzzleFiles(root: string): Promise<string[]> {
+/**
+ * Committable JSON and JSONL files with a real puzzle in them, or only those in the next commit.
+ * Names only, safe for CI logs.
+ */
+export async function realPuzzleFiles(root: string, { staged = false } = {}): Promise<string[]> {
   const found: string[] = [];
-  for (const name of committableFiles(root)) {
+  for (const name of staged ? stagedFiles(root) : committableFiles(root)) {
     if (!DATA_FILE.test(name)) continue;
     // A commit takes the staged version, which can differ from the file on disk or outlive it.
-    const texts = [stagedText(root, name), await textOnDisk(join(root, name))];
+    const texts = [stagedText(root, name)];
+    if (!staged) texts.push(await textOnDisk(join(root, name)));
     if (texts.some((text) => text !== undefined && textHoldsRealPuzzle(text))) found.push(name);
   }
   return found;
