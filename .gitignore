@@ -176,6 +176,9 @@ next-env.d.ts
 # Real puzzle data lives in the private fibble-content repo, never here
 /content/
 
+# macOS folder settings
+.DS_Store
+
 # The PRD is kept private; never commit it
 docs/PRD.md
 
