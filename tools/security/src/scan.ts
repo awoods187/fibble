@@ -14,6 +14,10 @@ export interface Rule {
   id: string;
   description: string;
   pattern: RegExp;
+  /** Scan only files with these names. Every file, if missing. */
+  files?: RegExp;
+  /** Given the pattern's `value` group: true if it isn't a secret after all. */
+  harmless?: (value: string) => boolean;
 }
 
 export interface Finding {
@@ -38,7 +42,51 @@ export const SECRET_ENV_NAMES = [
 
 /** Placeholder passwords that docs and examples use in connection strings. */
 const PLACEHOLDER_PASSWORD =
-  /^(?:password|pass|secret|changeme|\*+|x+|<[^>]*>|\$\{[^}]*\}|\$[A-Z_]+)$/i;
+  /^(?:password|pass|secret|changeme|\*+|x+|<[^>]*>|\$\{[^}]*\}+|\$[A-Z_]+)$/i;
+
+/**
+ * A database URL with no password, or a placeholder one. It has to make sense from end to end: a
+ * part it can't read, or a second `@`, may be a piece of a password.
+ */
+function isHarmlessDatabaseUrl(value: string): boolean {
+  const reference = String.raw`\$\w+\b|\$\{[^}]*\}+`;
+  const url = new RegExp(
+    String.raw`^postgres(?:ql)?://(?:[^:@/]*(?::(?<password>.*))?@)?` + // user:password@
+      String.raw`(?:${reference}|[\w.-])+(?::(?:\d+|[A-Z]+|${reference}))?(?:[/?][^@]*)?$`, // host:port/db
+  ).exec(value);
+  if (!url || /[?&]\w*password=/i.test(value)) return false;
+  const password = url.groups?.password;
+  return password === undefined || PLACEHOLDER_PASSWORD.test(password);
+}
+
+/**
+ * Values that a config file or code may give a secret's name. The providers issue these keys at
+ * random, so short words can't be one.
+ */
+const NOT_A_KEY = [
+  /^(?:\$|op:\/\/)/, // kept elsewhere: $VAR, ${{ secrets.X }}, $(command), 1Password
+  /^[A-Za-z]{1,15}(?:[-_][A-Za-z]{1,15})*$/, // words: required, your-key-here, DATABASE_URL
+  /(?:\.{3}|…)$/, // cut short: tvly-abc...
+  PLACEHOLDER_PASSWORD,
+];
+
+function isHarmlessValue(value: string): boolean {
+  if (value.length < 8) return true;
+  // ${NAME:-fallback} or ${{ secrets.NAME || 'fallback' }}: the fallback is a value of its own.
+  const fallback = /^\$\{(?:\w+:?-|\{.*\|\|\s*')([^}']*)/.exec(value)?.[1];
+  if (fallback !== undefined) return isHarmlessValue(fallback);
+  return NOT_A_KEY.some((p) => p.test(value)) || isHarmlessDatabaseUrl(value);
+}
+
+const NAMES = `(?:${SECRET_ENV_NAMES.join('|')})`;
+
+const YAML = /\.ya?ml$/i;
+/** What an unquoted YAML value can start with: not a quote, comment, list, alias or block. */
+const YAML_START = String.raw`(?=[^\s'"#&*!|>{}[\],])`;
+/** `${NAME}` or `${{ secrets.NAME }}`, which may have spaces inside. */
+const BRACES = String.raw`\$\{[^}\n]*\}+(?!\})`;
+/** One step through a value. The two choices never overlap, so a long line can't stall the scan. */
+const step = (character: string) => `(?:${BRACES}|(?!${BRACES})${character})`;
 
 export const VALUE_RULES: Rule[] = [
   {
@@ -51,6 +99,26 @@ export const VALUE_RULES: Rule[] = [
     id: 'posthog-personal-key',
     description: 'PostHog personal API key (can read the project; the app never needs one)',
     pattern: /\bphx_[A-Za-z0-9]{20,}/g,
+  },
+  {
+    // Meant to be public in most apps, but here only the server uses it. The docs give the prefix;
+    // PostHog's code generates 44 letters and digits (posthog/models/utils.py).
+    id: 'posthog-project-key',
+    description: 'PostHog project API key',
+    pattern: /\bphc_[A-Za-z0-9]{20,}/g,
+  },
+  {
+    // "A `napi_` prefix followed by 64 characters" (neon.com/docs/manage/api-keys).
+    id: 'neon-api-key',
+    description: 'Neon API key',
+    pattern: /\bnapi_[A-Za-z0-9]{40,}/g,
+  },
+  {
+    // `ops_`, then base64url-encoded JSON, which always starts `eyJ`
+    // (1password.dev/service-accounts/security).
+    id: '1password-token',
+    description: '1Password service account token',
+    pattern: /\bops_eyJ[A-Za-z0-9_+/-]{40,}/g,
   },
   {
     id: 'github-token',
@@ -66,17 +134,52 @@ export const VALUE_RULES: Rule[] = [
   {
     id: 'database-url',
     description: 'Database URL with a password',
-    pattern: /\bpostgres(?:ql)?:\/\/[^\s:@/'"`]+:([^\s@/'"`]+)@[^\s'"`]+/g,
+    pattern: /\bpostgres(?:ql)?:\/\/[^\s:@/'"`]+:(?<value>[^\s@/'"`]+)@[^\s'"`]+/g,
+    harmless: (password) => PLACEHOLDER_PASSWORD.test(password),
   },
   {
     id: 'secret-env-assignment',
-    description: 'A secret env var assigned a literal value',
+    description: 'A secret env var assigned a literal value, as in a .env file or a shell',
     pattern: new RegExp(
       // [ \\t] not \\s: with the m flag, \\s would run on into the next line.
       // (?!op://) lets 1Password references through: they name a secret, they aren't one.
-      `^[ \\t]*(?:export[ \\t]+)?(?:${SECRET_ENV_NAMES.join('|')})[ \\t]*=[ \\t]*['"]?(?!op://)([^\\s'"#$][^\\s'"#]{7,})`,
+      `^[ \\t]*(?:export[ \\t]+)?${NAMES}[ \\t]*=[ \\t]*['"]?(?!op://)([^\\s'"#$][^\\s'"#]{7,})`,
       'gm',
     ),
+  },
+  {
+    id: 'secret-env-property',
+    description: 'A secret env var given a quoted value, as in JSON, TypeScript or YAML',
+    // Not after a dot: in `ok ? env.POSTHOG_KEY : 'none'` it's being read, not set.
+    pattern: new RegExp(
+      `(?<![\\w.-])(["']?)${NAMES}\\1[ \\t]*:[ \\t]*(["'\`])(?<value>${step('(?!\\2)\\S')}+)\\2`,
+      'g',
+    ),
+    harmless: isHarmlessValue,
+  },
+  // Outside YAML an unquoted value is code or prose: `DATABASE_URL: z.string()`. In YAML it must be
+  // a single word, or it's prose there too.
+  {
+    id: 'secret-env-yaml',
+    description: 'A secret env var given an unquoted value on a line of YAML',
+    files: YAML,
+    pattern: new RegExp(
+      `^[ \\t]*(?:-[ \\t]+)?(["']?)${NAMES}\\1[ \\t]*:[ \\t]+` +
+        `(?<value>${YAML_START}${step('\\S')}+)(?=[ \\t]*$|[ \\t]+#)`,
+      'gm',
+    ),
+    harmless: isHarmlessValue,
+  },
+  {
+    id: 'secret-env-yaml',
+    description: 'A secret env var given an unquoted value inside { braces } in YAML',
+    files: YAML,
+    pattern: new RegExp(
+      `[{,][ \\t]*(["']?)${NAMES}\\1[ \\t]*:[ \\t]+` +
+        `(?<value>${YAML_START}${step('[^\\s,}]')}+)(?=[ \\t]*[,}])`,
+      'g',
+    ),
+    harmless: isHarmlessValue,
   },
 ];
 
@@ -114,11 +217,12 @@ export function scanText(text: string, file: string, options: ScanOptions = {}):
     });
   }
   for (const rule of rules) {
+    if (rule.files && !rule.files.test(file)) continue;
     for (const m of text.matchAll(rule.pattern)) {
       const index = m.index;
-      if (rule.id === 'database-url' && PLACEHOLDER_PASSWORD.test(m[1] ?? '')) continue;
+      if (rule.harmless?.(m.groups?.value ?? '')) continue;
       if (allowed(text, index)) continue;
-      findings.push({ file, line: lineOf(text, index), rule: rule.id, preview: mask(m[0]) });
+      findings.push({ file, line: lineOf(text, index), rule: rule.id, preview: mask(m[0].trim()) });
     }
   }
   return findings.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
