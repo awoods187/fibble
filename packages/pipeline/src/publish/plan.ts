@@ -1,4 +1,10 @@
-import { isDateReleased, type Puzzle, PuzzleSchema, type Round } from '@fibble/shared';
+import {
+  isDateArchived,
+  isDateReleased,
+  type Puzzle,
+  PuzzleSchema,
+  type Round,
+} from '@fibble/shared';
 import { describeSensitive, findSensitive } from '../content/sensitive';
 
 /**
@@ -10,7 +16,7 @@ import { describeSensitive, findSensitive } from '../content/sensitive';
 export type PublishAction =
   | { date: string; action: 'insert' | 'update'; puzzle: Puzzle }
   | { date: string; action: 'unchanged' | 'stored-only' }
-  /** A live day differs from the bank. Live days are never changed here (kill switch later). */
+  /** A live day differs from the bank. Live days are never changed here (use the kill switch). */
   | { date: string; action: 'blocked-live'; reason: string }
   /** No bank file and nothing stored: players get no puzzle that day. */
   | { date: string; action: 'missing'; reason: string }
@@ -33,6 +39,18 @@ export const DEFAULT_PUBLISH_DAYS = 4;
 export function utcDay(now: Date, offset = 0): string {
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset));
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * A bank file's JSON, or null if it can't be read. Null fails the schema like any invalid day, so
+ * a broken file for a day that's already over can't stop the days to come from being published.
+ */
+export function parseDay(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 /** JSON with object keys sorted at every level: equal content gives equal text (jsonb reorders keys). */
@@ -115,6 +133,53 @@ export function planPublish(input: PlanInput): PublishAction[] {
     }
   }
   return actions;
+}
+
+/** The days players can still answer, by the API's own rules: released and not yet archived. */
+export function liveDays(now: Date): string[] {
+  return [-3, -2, -1, 0, 1]
+    .map((offset) => utcDay(now, offset))
+    .filter((date) => isDateReleased(date, now) && !isDateArchived(date, now));
+}
+
+/**
+ * Live days whose stored puzzle isn't the one in the bank. That includes days before today: a
+ * kill switch swap made in the afternoon in the US is already on yesterday's puzzle when the
+ * nightly job runs. A day that's in only one of the two isn't a difference.
+ */
+export function liveDifferences({
+  bank,
+  stored,
+  now,
+}: Pick<PlanInput, 'bank' | 'stored' | 'now'>): string[] {
+  return liveDays(now).filter((date) => {
+    const raw = bank.get(date);
+    const live = stored.get(date);
+    if (raw === undefined || live === undefined) return false;
+    const parsed = PuzzleSchema.safeParse(raw);
+    return canonical(parsed.success ? parsed.data : raw) !== canonical(live);
+  });
+}
+
+/**
+ * What a person has to fix. Anything here fails the nightly job, so GitHub sends an email, but
+ * only after the other days are published: one problem mustn't leave players without a puzzle.
+ */
+export function publishProblems(plan: PublishAction[], input: PlanInput): string[] {
+  const problems: string[] = [];
+  const today = plan[0];
+  if (today?.action === 'missing') {
+    problems.push(`Today (${today.date}) has no puzzle: players will see "no puzzle today".`);
+  }
+  const differing = liveDifferences(input);
+  if (differing.length) {
+    problems.push(
+      `Live but different in the bank: ${differing.join(', ')}. After a kill switch swap, merge ` +
+        'its changes to bank/, spares/ and review-log/. If the bank file was edited, undo that: ' +
+        'only the kill switch changes a live day.',
+    );
+  }
+  return problems;
 }
 
 /** Whether a plan may run: no invalid day. Missing days are warnings, not blockers. */
