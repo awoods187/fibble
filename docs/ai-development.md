@@ -640,6 +640,24 @@ to keep got simpler too: any game from yesterday whose results haven't been seen
 
 The checks are now Playwright tests (`apps/web/e2e/days.spec.ts`).
 
+### Follow-up: harder to commit a key or a real puzzle
+
+A code audit found that the folders holding upcoming answers weren't git-ignored here, that no test
+would notice a real puzzle, and that the secret scanner missed 6 of 9 fake keys. All three are fixed
+(`tools/security`).
+
+- **Cached tests can lie.** Turborepo replayed an old pass after a file was added elsewhere, and even
+  in a new worktree. This package's tests are no longer cached.
+- **Most of the work was avoiding false alarms,** because the private repo's commits run the same
+  scanner. Each kind of harmless value has a test, and both repos were scanned before the PR.
+- **A review caught a step backwards.** An exemption for placeholder database URLs also let through a
+  few real passwords that the old rule caught. The old rule is now unchanged, and each case has a test.
+- **The scanner caught its author:** one new test spelled out a fake key instead of building it.
+
+The next PR added a pre-commit hook for both checks, and ignored private prompts. The hook doesn't
+run the test suite: git points a hook's commands at the real repo's index, and some of these tests
+build scratch repos, so they could have written to the real one.
+
 ### Follow-up: alerts
 
 Problem reports, errors and outages now lead to an email ([ADR 0020](adr/0020-alerts.md)). Claude

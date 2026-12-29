@@ -5,7 +5,7 @@ import { type Finding, MAX_FILE_BYTES, scanBuffer, type ScanOptions } from './sc
 
 /** Where the bytes to scan come from. */
 export type Source =
-  /** Tracked files plus untracked files git doesn't ignore: what could be committed. */
+  /** Every committable file. */
   | { kind: 'repo'; root: string }
   /** The staged version of each staged file: what this commit would contain. */
   | { kind: 'staged'; root: string }
@@ -18,6 +18,22 @@ function git(root: string, args: string[]): Buffer {
 
 function nulList(buf: Buffer): string[] {
   return buf.toString('utf8').split('\0').filter(Boolean);
+}
+
+/** Tracked files plus untracked files git doesn't ignore: what could be committed. */
+export function committableFiles(root: string): string[] {
+  return nulList(git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']));
+}
+
+/** Files the next commit would add or change. */
+export function stagedFiles(root: string): string[] {
+  return nulList(git(root, ['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR']));
+}
+
+/** The version of a file the next commit would contain, or undefined if git isn't tracking it. */
+export function stagedText(root: string, name: string): string | undefined {
+  const tracked = git(root, ['ls-files', '-z', '--cached', '--', `:(literal)${name}`]).length > 0;
+  return tracked ? git(root, ['show', `:${name}`]).toString('utf8') : undefined;
 }
 
 async function walk(dir: string): Promise<string[]> {
@@ -44,10 +60,7 @@ export async function scanSource(
     return { files, findings };
   }
 
-  const names =
-    source.kind === 'repo'
-      ? nulList(git(source.root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']))
-      : nulList(git(source.root, ['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR']));
+  const names = source.kind === 'repo' ? committableFiles(source.root) : stagedFiles(source.root);
 
   for (const name of names) {
     let buf: Buffer;

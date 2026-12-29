@@ -9,6 +9,7 @@
     "lint": {},
     "typecheck": {},
     "test": {},
+    "@fibble/security#test": { "cache": false },
     "dev": {
       "cache": false,
       "persistent": true
