@@ -27,6 +27,9 @@ export interface RewordOptions {
   draftEffort?: Effort;
   /** Entailment effort (Opus). The worst failure is a false "truth", so default high. */
   entailmentEffort?: Effort;
+  /** Called with each result as soon as it exists, so a crash loses at most one candidate. */
+  onAccepted?: (truth: RewordedTruth) => void;
+  onRejected?: (rejection: Rejection) => void;
 }
 
 export interface RewordStats {
@@ -50,6 +53,21 @@ export const CATEGORY_LIST = CATEGORY_NAMES.map((c) => `"${c}"`).join(', ');
 
 export const DRAFT_MAX_TOKENS = 8_000;
 export const ENTAILMENT_MAX_TOKENS = 16_000;
+
+/** False for a candidate whose Claude call never completed: it wasn't judged, so try it again. */
+export const isFinalRejection = (r: Rejection): boolean => !r.reasons.includes('api-error');
+
+/** The candidates an interrupted run still has to do. */
+export function remainingCandidates(
+  candidates: Candidate[],
+  accepted: RewordedTruth[],
+  rejected: Rejection[],
+): Candidate[] {
+  const done = new Set(
+    [...accepted, ...rejected.filter(isFinalRejection)].map((r) => r.candidateId),
+  );
+  return candidates.filter((c) => !done.has(c.id));
+}
 
 /**
  * Stage 2: for each candidate, filter free, draft with Haiku, check in code,
@@ -96,6 +114,7 @@ export async function rewordCandidates(
       ...extra,
     });
     rejected.push(record);
+    opts.onRejected?.(record);
     stats.rejected[stage]++;
     for (const r of reasons) stats.reasons[r] = (stats.reasons[r] ?? 0) + 1;
   };
@@ -198,21 +217,21 @@ export async function rewordCandidates(
       continue;
     }
 
-    accepted.push(
-      RewordedTruthSchema.parse({
-        candidateId: c.id,
-        category: draft.category,
-        text: draft.text.trim(),
-        expansion: draft.expansion.trim(),
-        source: c.article,
-        supportingSentence: draft.supportingSentence.trim(),
-        entities: draft.entities,
-        scores: { surprise: draft.surprise, verifiability: draft.verifiability },
-        entailment: { supported: true, unsupportedDetails: [] },
-        usage,
-        trace: trace(MODELS.entailment),
-      }),
-    );
+    const truth = RewordedTruthSchema.parse({
+      candidateId: c.id,
+      category: draft.category,
+      text: draft.text.trim(),
+      expansion: draft.expansion.trim(),
+      source: c.article,
+      supportingSentence: draft.supportingSentence.trim(),
+      entities: draft.entities,
+      scores: { surprise: draft.surprise, verifiability: draft.verifiability },
+      entailment: { supported: true, unsupportedDetails: [] },
+      usage,
+      trace: trace(MODELS.entailment),
+    });
+    accepted.push(truth);
+    opts.onAccepted?.(truth);
   }
 
   stats.accepted = accepted.length;

@@ -45,3 +45,11 @@ export const CandidateRoundSchema = z.strictObject({
   trace: TraceSchema,
 });
 export type CandidateRound = z.infer<typeof CandidateRoundSchema>;
+
+/** A truth pair that didn't make a round, and why. Its scored lies are kept for the reviewer. */
+export const UnassembledSchema = z.strictObject({
+  truthIds: z.tuple([z.string(), z.string()]),
+  reason: z.string(),
+  alternates: z.array(LieScoreSchema),
+});
+export type Unassembled = z.infer<typeof UnassembledSchema>;

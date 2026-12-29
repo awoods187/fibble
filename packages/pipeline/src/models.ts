@@ -34,6 +34,8 @@ export const STYLE_SPOTTER = {
   samples: 10,
   /** Regenerate the lie if the spotter finds it more often than this. */
   maxDetectionRate: 0.7,
+  /** A lie needs answers to at least this share of its samples; fewer is too much luck to pass. */
+  minAnsweredShare: 0.5,
 } as const;
 
 /** Dedupe thresholds from PRD section 5, stage 6. */

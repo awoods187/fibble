@@ -13,14 +13,18 @@
  *   --prompts    prompt folder (default: prompts/example-v1)
  *   --env-file   where SEARCH_API_KEY lives (default: .env.local); values are never printed
  *   --cache      search cache folder (default: .cache); Wikipedia and Tavily responses go here
+ *   --resume     continue an interrupted run: keep what --out already holds, do only the rest
  *   --dry-run    print the prompts and a cost ceiling; make no calls
+ *
+ * Each verdict is saved as it arrives. Without --resume, a run stops before spending anything
+ * if --out already holds results.
  *
  * PAID: Haiku writes queries, Sonnet judges, and each lie uses up to 3 Tavily searches.
  * Claude uses the `ant auth login` credentials, never an API key.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { GoldenSetSchema, goldenToLies, scoreVerifyEval } from '../src/evals/verify-eval';
@@ -28,6 +32,7 @@ import { WikiClient } from '../src/harvest/wiki-client';
 import { AnthropicLlmClient, Budget } from '../src/llm';
 import { MODELS, PRICES } from '../src/models';
 import { EXAMPLE_PROMPTS_DIR, loadPrompt, render } from '../src/prompts';
+import { overwriteProblem, readRows, startRows } from '../src/run-file';
 import {
   JUDGE_MAX_TOKENS,
   MAX_QUERIES,
@@ -35,7 +40,7 @@ import {
   QUERIES_MAX_TOKENS,
   verifyLies,
 } from '../src/verify/run';
-import { LieInputSchema } from '../src/verify/schemas';
+import { LieInputSchema, VerifiedLieSchema } from '../src/verify/schemas';
 import { TavilyClient } from '../src/verify/tavily';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -50,6 +55,7 @@ const { values } = parseArgs({
     prompts: { type: 'string' },
     'env-file': { type: 'string', default: '.env.local' },
     cache: { type: 'string', default: '.cache' },
+    resume: { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
   },
 });
@@ -64,6 +70,7 @@ const Args = z
     prompts: z.string().optional(),
     'env-file': z.string(),
     cache: z.string(),
+    resume: z.boolean(),
     'dry-run': z.boolean(),
   })
   .refine((a) => Boolean(a.in) !== Boolean(a.golden), {
@@ -120,6 +127,12 @@ if (args['dry-run']) {
   process.exit(0);
 }
 
+const problem = overwriteProblem([outFile], args.resume);
+if (problem) {
+  console.error(problem);
+  process.exit(1);
+}
+
 // Load SEARCH_API_KEY without ever printing it.
 const envFile = resolve(base, args['env-file']);
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -136,16 +149,26 @@ const tavily = new TavilyClient({
 });
 const budget = new Budget(args.budget);
 
+// Lies that couldn't be judged are tried again.
+const saved = args.resume ? readRows(outFile, VerifiedLieSchema) : [];
+const kept = saved.filter((v) => !v.error);
+const done = new Set(kept.map((v) => v.lie.id));
+if (args.resume) {
+  console.log(
+    `Resuming: ${kept.length} verdict(s) already saved; the counts below are for the rest`,
+  );
+}
 const { verified, stats } = await verifyLies(
-  lies,
+  lies.filter((l) => !done.has(l.id)),
   { promptVersion: prompts.judge.version, dryRun: false, now: new Date() },
-  { llm: new AnthropicLlmClient(), prompts, wiki, tavily, budget },
-);
-
-await mkdir(dirname(outFile), { recursive: true });
-await writeFile(
-  outFile,
-  verified.map((v) => JSON.stringify(v)).join('\n') + (verified.length ? '\n' : ''),
+  {
+    llm: new AnthropicLlmClient(),
+    prompts,
+    wiki,
+    tavily,
+    budget,
+    onVerified: startRows(outFile, kept),
+  },
 );
 
 const pct = (x: number) => `${(100 * x).toFixed(1)}%`;
@@ -167,7 +190,9 @@ console.log(
 );
 
 if (golden) {
-  const report = scoreVerifyEval(golden, verified, stats.spentUsd);
+  // A resumed eval reports on the whole set, with what the earlier run spent.
+  const earlierUsd = saved.flatMap((v) => v.usage).reduce((sum, u) => sum + u.usd, 0);
+  const report = scoreVerifyEval(golden, [...kept, ...verified], earlierUsd + stats.spentUsd);
   const reportFile = outFile.replace(/\.jsonl$/, '') + '.report.json';
   await writeFile(reportFile, JSON.stringify(report, null, 2) + '\n');
   console.log(

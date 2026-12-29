@@ -12,6 +12,7 @@ import {
   CandidateRoundSchema,
   type LieScore,
   SpotterGuessSchema,
+  type Unassembled,
 } from './schemas';
 
 /**
@@ -28,6 +29,14 @@ export interface AssembleOptions {
   budget: Budget;
   samples?: number;
   seed?: string;
+}
+
+export interface AssembleRunOptions extends AssembleOptions {
+  /** What an interrupted run already saved: those pairs are skipped. */
+  done?: { rounds: CandidateRound[]; unassembled: Unassembled[] };
+  /** Called with each result as soon as it exists, so a crash loses at most one truth pair. */
+  onRound?: (round: CandidateRound) => void;
+  onUnassembled?: (pair: Unassembled) => void;
 }
 
 export interface SpotterResult {
@@ -84,11 +93,20 @@ export function difficultyFor(foolRate: number): 1 | 2 | 3 | 4 | 5 {
   return 5;
 }
 
-/** Lie positions for n rounds: each of 0, 1, 2 used equally often, in a seeded order. */
-export function balancedPositions(n: number, seed: string): LieIndex[] {
-  const cycle: LieIndex[] = [];
-  for (let i = 0; i < n; i++) cycle.push((i % 3) as LieIndex);
-  return seededShuffle(cycle, `${seed}:positions`);
+/**
+ * Lie positions for n more rounds: with those `used` by earlier rounds, each of 0, 1, 2
+ * comes up equally often. The order is seeded.
+ */
+export function balancedPositions(n: number, seed: string, used: LieIndex[] = []): LieIndex[] {
+  const counts: [number, number, number] = [0, 0, 0];
+  for (const p of used) counts[p]++;
+  const next: LieIndex[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = counts.indexOf(Math.min(...counts)) as LieIndex;
+    counts[p]++;
+    next.push(p);
+  }
+  return seededShuffle(next, `${seed}:positions`);
 }
 
 /**
@@ -106,11 +124,14 @@ export function rankLies(scores: LieScore[]): LieScore[] {
   );
 }
 
-export interface Unassembled {
-  truthIds: [string, string];
-  reason: string;
-  alternates: LieScore[];
-}
+const TOO_EASY = `Every lie was spotted more than ${STYLE_SPOTTER.maxDetectionRate * 100}% of the time`;
+
+/** False for a pair the run didn't finish scoring, or that costs nothing to look at again. */
+export const isFinalUnassembled = (u: Unassembled): boolean => u.reason === TOO_EASY;
+
+/** Answers a lie needs before the spotter's detection rate says anything. */
+export const minAnswers = (samples: number): number =>
+  Math.ceil(samples * STYLE_SPOTTER.minAnsweredShare);
 
 export interface AssembleResult {
   rounds: CandidateRound[];
@@ -118,12 +139,13 @@ export interface AssembleResult {
   spentUsd: number;
 }
 
+/** Assemble a round from each truth pair. Returns only this run's results, not `opts.done`. */
 export async function assembleRounds(
   truths: RewordedTruth[],
   records: GenerationRecord[],
   verified: VerifiedLie[],
   ctx: StageContext,
-  opts: AssembleOptions,
+  opts: AssembleRunOptions,
 ): Promise<AssembleResult> {
   const seed = opts.seed ?? ctx.now.toISOString().slice(0, 10);
   const byId = new Map(truths.map((t) => [t.candidateId, t]));
@@ -135,24 +157,36 @@ export async function assembleRounds(
     createdAt: ctx.now.toISOString(),
   };
 
-  // Rounds that have truths and at least one lie that passed verification.
+  const doneRounds = opts.done?.rounds ?? [];
+  const key = (r: { truthIds: [string, string] }) => r.truthIds.join('|');
+  const done = new Set(
+    [...doneRounds, ...(opts.done?.unassembled ?? []).filter(isFinalUnassembled)].map(key),
+  );
+
+  // Truth pairs still to do, each with its lies that passed verification.
   const work = records.flatMap((r) => {
+    if (done.has(key(r))) return [];
     const a = byId.get(r.truthIds[0]);
     const b = byId.get(r.truthIds[1]);
     const lies = r.accepted.filter((l) => verdicts.get(l.id)?.passed);
     return a && b ? [{ record: r, pair: [a, b] as [RewordedTruth, RewordedTruth], lies }] : [];
   });
-  const positions = balancedPositions(work.length, seed);
+  const positions = balancedPositions(
+    work.length,
+    seed,
+    doneRounds.map((r) => r.round.lieIndex),
+  );
+  const needed = minAnswers(opts.samples ?? STYLE_SPOTTER.samples);
   const rounds: CandidateRound[] = [];
   const unassembled: Unassembled[] = [];
+  const skip = (pair: Unassembled) => {
+    unassembled.push(pair);
+    opts.onUnassembled?.(pair);
+  };
 
   for (const [w, { record, pair, lies }] of work.entries()) {
     if (!lies.length) {
-      unassembled.push({
-        truthIds: record.truthIds,
-        reason: 'No lie passed verification',
-        alternates: [],
-      });
+      skip({ truthIds: record.truthIds, reason: 'No lie passed verification', alternates: [] });
       continue;
     }
     const lieIndex = positions[w] ?? 0;
@@ -181,16 +215,15 @@ export async function assembleRounds(
     }
     const ranked = rankLies(scores);
     const best = ranked.find(
-      (s) => s.spotterSamples > 0 && s.spotterDetectionRate <= STYLE_SPOTTER.maxDetectionRate,
+      (s) => s.spotterSamples >= needed && s.spotterDetectionRate <= STYLE_SPOTTER.maxDetectionRate,
     );
     if (!best) {
-      unassembled.push({
-        truthIds: record.truthIds,
-        reason: scores.length
-          ? `Every lie was spotted more than ${STYLE_SPOTTER.maxDetectionRate * 100}% of the time`
-          : 'Budget reached before scoring',
-        alternates: ranked,
-      });
+      let reason = TOO_EASY;
+      if (!scores.length) reason = 'Budget reached before scoring';
+      else if (scores.length < lies.length) reason = 'Budget reached before every lie was scored';
+      else if (scores.some((s) => s.spotterSamples < needed))
+        reason = `Too few spotter answers to judge every lie (each needs ${needed})`;
+      skip({ truthIds: record.truthIds, reason, alternates: ranked });
       continue;
     }
     const lie = lies.find((l) => l.id === best.lieId) as LieCandidate;
@@ -202,20 +235,20 @@ export async function assembleRounds(
       lieIndex,
       lieNote: lie.lieNote,
     };
-    rounds.push(
-      CandidateRoundSchema.parse({
-        round,
-        truthIds: record.truthIds,
-        lieId: lie.id,
-        spotterDetectionRate: best.spotterDetectionRate,
-        plausibility: best.plausibility,
-        heuristicFlags: best.heuristicFlags,
-        predictedFoolRate: foolRate,
-        alternates: ranked.filter((s) => s.lieId !== best.lieId),
-        usage,
-        trace,
-      }),
-    );
+    const assembled = CandidateRoundSchema.parse({
+      round,
+      truthIds: record.truthIds,
+      lieId: lie.id,
+      spotterDetectionRate: best.spotterDetectionRate,
+      plausibility: best.plausibility,
+      heuristicFlags: best.heuristicFlags,
+      predictedFoolRate: foolRate,
+      alternates: ranked.filter((s) => s.lieId !== best.lieId),
+      usage,
+      trace,
+    });
+    rounds.push(assembled);
+    opts.onRound?.(assembled);
   }
   return { rounds, unassembled, spentUsd: opts.budget.spentUsd };
 }

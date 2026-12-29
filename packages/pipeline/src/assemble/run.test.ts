@@ -17,11 +17,19 @@ import {
   assembleRounds,
   balancedPositions,
   difficultyFor,
+  isFinalUnassembled,
+  minAnswers,
   placeLie,
   rankLies,
   runSpotter,
 } from './run';
-import { CandidateRoundSchema, type LieScore } from './schemas';
+import {
+  type CandidateRound,
+  CandidateRoundSchema,
+  type LieScore,
+  type Unassembled,
+  UnassembledSchema,
+} from './schemas';
 
 const CTX: StageContext = {
   promptVersion: 'none',
@@ -189,6 +197,16 @@ describe('helpers', () => {
     expect(balancedPositions(9, 's')).toEqual(p);
   });
 
+  it('evens out positions with those earlier rounds used', () => {
+    // Position 0 is ahead, so the next three go to 1 and 2.
+    expect(balancedPositions(3, 's', [0, 0, 1]).sort()).toEqual([1, 2, 2]);
+    expect(balancedPositions(0, 's', [0])).toEqual([]);
+  });
+
+  it('needs answers to at least half the samples', () => {
+    expect([1, 4, 5, 10].map(minAnswers)).toEqual([1, 2, 3, 5]);
+  });
+
   it('ranks lies by plausibility, then detection, then flags', () => {
     const s = (lieId: string, rate: number, flags: number, plausibility: number): LieScore => ({
       lieId,
@@ -286,5 +304,91 @@ describe('assembleRounds', () => {
       { llm, prompt: PROMPT, budget: new Budget(1) },
     );
     expect(unassembled[0]?.reason).toBe('No lie passed verification');
+  });
+});
+
+describe('too few spotter answers', () => {
+  const assemble = (budgetUsd: number, llm: LlmClient, lies = [SUBTLE]) =>
+    assembleRounds(
+      [T1, T2],
+      [record(lies)],
+      lies.map((l) => verdict(l.id, true)),
+      CTX,
+      { llm, prompt: PROMPT, budget: new Budget(budgetUsd), samples: 10, seed: 's' },
+    );
+
+  it("doesn't pass a lie on a few samples when the budget runs out", async () => {
+    // Each call costs $0.0003, so this pays for 4 of 10 samples. None of them finds the lie.
+    const { rounds, unassembled } = await assemble(0.0012, fakeSpotter('Quillmouth').llm);
+    expect(rounds).toEqual([]);
+    expect(unassembled[0]).toMatchObject({
+      reason: expect.stringMatching(/Too few spotter answers/),
+      alternates: [{ spotterSamples: 4 }],
+    });
+    expect(UnassembledSchema.safeParse(unassembled[0]).success).toBe(true);
+  });
+
+  it('accepts a lie once half the samples are answered', async () => {
+    const { rounds } = await assemble(0.0015, fakeSpotter('Quillmouth').llm);
+    expect(rounds[0]?.lieId).toBe('subtle');
+  });
+
+  it("doesn't call a pair too easy while some lies are unscored", async () => {
+    // Enough for the first lie's 10 samples only, and the spotter always finds it.
+    const { unassembled } = await assemble(0.0029, fakeSpotter('seals').llm, [OBVIOUS, SUBTLE]);
+    expect(unassembled[0]?.reason).toBe('Budget reached before every lie was scored');
+  });
+});
+
+describe('saving and resuming', () => {
+  // Three pairs from the same truths; only their ids differ.
+  const pair = (n: number, l: LieCandidate) => ({
+    truths: [
+      { ...T1, candidateId: `a${n}` },
+      { ...T2, candidateId: `b${n}` },
+    ],
+    record: { ...record([l]), truthIds: [`a${n}`, `b${n}`] as [string, string] },
+  });
+  const pairs = [1, 2, 3].map((n) => pair(n, { ...SUBTLE, id: `subtle${n}` }));
+  const easy = pair(4, { ...OBVIOUS, id: 'easy' });
+  const all = [easy, ...pairs];
+  const verdicts = all.flatMap((p) => p.record.accepted.map((l) => verdict(l.id, true)));
+  const assemble = (
+    budgetUsd: number,
+    done?: { rounds: CandidateRound[]; unassembled: Unassembled[] },
+  ) => {
+    const spotter = fakeSpotter('seals');
+    const saved = { rounds: [] as CandidateRound[], unassembled: [] as Unassembled[] };
+    return assembleRounds(
+      all.flatMap((p) => p.truths),
+      all.map((p) => p.record),
+      verdicts,
+      CTX,
+      {
+        llm: spotter.llm,
+        prompt: PROMPT,
+        budget: new Budget(budgetUsd),
+        samples: 2,
+        seed: 's',
+        done,
+        onRound: (r) => saved.rounds.push(r),
+        onUnassembled: (u) => saved.unassembled.push(u),
+      },
+    ).then((result) => ({ ...result, saved, requests: spotter.requests }));
+  };
+
+  it('hands over each result as it arrives, then does only what is left', async () => {
+    const first = await assemble(0.0012); // 4 calls: the easy pair and one round
+    expect(first.saved).toEqual({ rounds: first.rounds, unassembled: first.unassembled });
+    expect(first.rounds.map((r) => r.lieId)).toEqual(['subtle1']);
+    expect(first.unassembled.map(isFinalUnassembled)).toEqual([true, false, false]);
+
+    const rest = await assemble(1, first.saved);
+    expect(rest.requests).toHaveLength(4);
+    expect(rest.rounds.map((r) => r.lieId)).toEqual(['subtle2', 'subtle3']);
+    expect(rest.unassembled).toEqual([]);
+    // The three rounds together still use each position once.
+    const positions = [...first.rounds, ...rest.rounds].map((r) => r.round.lieIndex);
+    expect(positions.sort()).toEqual([0, 1, 2]);
   });
 });
