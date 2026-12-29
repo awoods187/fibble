@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { realPuzzleFiles } from './puzzles';
 import { gitRoot, scanSource } from './sources';
@@ -47,6 +47,20 @@ describe('this repo', () => {
     ),
   )('git-ignores %s, where the pipeline writes real puzzles', (path) => {
     expect(ignored(path)).toBe(true);
+  });
+
+  it.each([
+    'packages/pipeline/prompts/production-v5/reword.md',
+    'packages/pipeline/prompts/production/production-v5/reword.md',
+    'packages/pipeline/prompts/new-idea.md',
+    'prompts/production/production-v5/reword.md',
+  ])('git-ignores %s, a private prompt', (path) => {
+    expect(ignored(path)).toBe(true);
+  });
+
+  it('keeps the example prompts committable', () => {
+    expect(ignored('packages/pipeline/prompts/example-v1/reword.md')).toBe(false);
+    expect(ignored('packages/pipeline/prompts/example-v2/reword.md')).toBe(false);
   });
 
   it('git-ignores content/ at the root, but not the source folders with that name', () => {
@@ -130,5 +144,56 @@ describe('scanSource on a scratch repo', () => {
 
   it('finds the git root from a subfolder', () => {
     expect(gitRoot(join(REPO, 'tools/security'))).toBe(REPO);
+  });
+});
+
+describe('the pre-commit hook', () => {
+  let dir: string;
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' });
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'fibble-hook-'));
+    git('init', '-q');
+    git('config', 'core.hooksPath', join(REPO, '.githooks'));
+    git('config', 'user.name', 'Test');
+    git('config', 'user.email', 'test@example.com');
+    await writeFile(join(dir, 'a.txt'), 'a');
+    git('add', 'a.txt');
+  });
+  afterEach(() => rm(dir, { recursive: true, force: true }));
+
+  /** Commits with a stand-in for pnpm that logs each call, and fails for `failing`. */
+  async function commit(failing: string) {
+    const bin = join(dir, 'bin');
+    await mkdir(bin);
+    const script = `#!/bin/sh\necho "$*" >> "${dir}/calls"\ncase "$*" in *"${failing}"*) exit 1;; esac\n`;
+    await writeFile(join(bin, 'pnpm'), script);
+    await chmod(join(bin, 'pnpm'), 0o755);
+    let committed = true;
+    try {
+      const PATH = `${bin}${delimiter}${process.env.PATH}`;
+      const env = { ...process.env, PATH };
+      execFileSync('git', ['-C', dir, 'commit', '-qm', 'x'], { env, stdio: 'pipe' });
+    } catch {
+      committed = false;
+    }
+    return { committed, calls: (await readFile(join(dir, 'calls'), 'utf8')).trim().split('\n') };
+  }
+
+  // Both always run, so one commit attempt shows every problem.
+  const calls = ['--silent check:secrets --staged', '--silent check:puzzles --staged'];
+
+  it('allows a commit when both checks pass', async () => {
+    expect(await commit('nothing')).toEqual({ committed: true, calls });
+  });
+
+  it.each(['check:secrets', 'check:puzzles'])('blocks a commit when %s fails', async (check) => {
+    expect(await commit(check)).toEqual({ committed: false, calls });
+  });
+
+  it('is executable in git, or git would skip it', () => {
+    const entry = execFileSync('git', [...GIT, 'ls-files', '-s', '.githooks/pre-commit'], {
+      encoding: 'utf8',
+    });
+    expect(entry).toMatch(/^100755 /);
   });
 });

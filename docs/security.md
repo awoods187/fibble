@@ -37,6 +37,9 @@ What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
 - **GitHub secret scanning with push protection** is on for this public repo, and blocks a
   push containing a known key format. The private repo can't have it on GitHub Free, so it
   runs `check:secrets` in CI and in a pre-commit hook instead.
+- **A pre-commit hook** (`.githooks/pre-commit`) blocks a commit that contains a secret or a real
+  puzzle, because CI runs after a push, when it's already public. Run `pnpm hooks:install` once per
+  clone; worktrees share the setting. `--no-verify` skips it, and CI is the backstop.
 - **AI coding agents** are told the rules in [AGENTS.md](../AGENTS.md), and
   `.claude/settings.json` stops Claude Code reading `.env` files and the `ant` credential
   store. These deny rules cover file reads only, so they are a guard rail, not a sandbox.
@@ -48,8 +51,9 @@ What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
 - **A test** (`tools/security/src/repo-guards.test.ts`) fails if any committable JSON or JSONL file
   holds a day, round, lie or truth that isn't marked `"sample": true`. The example golden set passes
   by its `example-` version. It goes by shape, so a puzzle with a mistake in it still counts, checks
-  the staged version as well as the file on disk, and reports file names only. Run it before
-  committing: CI runs after a push, when the answers are already public.
+  the staged version as well as the file on disk, and reports file names only. `pnpm check:puzzles`
+  is the same check as a command.
+- **Real prompts** are ignored as well. Only `packages/pipeline/prompts/example-*/` can be committed.
 - That test isn't part of `check:secrets`, which `fibble-content` runs on its own real puzzles.
 - Turborepo doesn't cache this package's tests. They read the whole repo, so a cached pass could
   hide a file added somewhere else.
