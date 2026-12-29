@@ -1,8 +1,7 @@
 # Pipeline evals
 
-The eval suite measures whether the pipeline makes good, correct rounds. Its
-published numbers are part of the README's "How we know they're good" section
-(PRD section 6). **Status:** the stage 4 runner is built (`pnpm verify --golden <file>`); the others aren't yet.
+The eval suite measures whether the pipeline makes good, correct rounds (PRD section 6).
+**Status:** the stage 4 runner is built (`pnpm verify --golden <file>`); the others aren't yet.
 
 ## What we measure
 
@@ -54,13 +53,13 @@ Field rules:
   edits of real facts, which the generator must never produce but the judge must still catch).
 - Golden items are never used as live puzzle content.
 
-## Running (planned)
+## Running
 
 ```bash
-pnpm --filter @fibble/pipeline eval --set evals/golden-set.example.json
+pnpm verify --golden packages/pipeline/evals/golden-set.example.json --out out/eval.jsonl --dry-run
 ```
 
-The runner will send each item through the stage under test, compare the result with
-`expected` and `expectedJudgeLabel`, and write a dated report under `evals/reports/`.
-It will use the Message Batches API and will never run in CI by default, because it spends
-money. Real golden sets live in the private content repo.
+`--dry-run` is free: it shows the prompts and the size of the run. Without it, the command is **paid**
+(Claude and Tavily), so set `--budget`. It runs stage 4 on every item, compares the results with
+`expected`, prints the false-lie rate and lie recall, and saves each verdict to `--out`. It never runs in CI. Real golden
+sets live in the private content repo.

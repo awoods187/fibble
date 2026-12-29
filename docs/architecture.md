@@ -10,10 +10,10 @@ believable lies and proves they are false before a human approves them.
 flowchart LR
   subgraph private["Private repo: fibble-content (offline, weekly)"]
     direction LR
-    P["Pipeline<br/>harvest → reword → generate lies →<br/>verify → assemble → dedupe"]
-    R["Human review<br/>(tools/review)"]
+    P["Pipeline<br/>harvest → reword → generate lies →<br/>verify → assemble"]
+    R["Human review<br/>(pnpm review)"]
     B[("Bank<br/>bank/YYYY-MM-DD.json")]
-    P --> R --> B
+    P --> R -->|"build days,<br/>skip repeats"| B
   end
 
   subgraph live["Live app (Vercel)"]
@@ -34,12 +34,14 @@ next few days.
 
 ## Packages
 
-| Package             | Role                                                                                                                | Depends on                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `packages/shared`   | Zod schemas (source of truth), inferred types, pure functions: date gating, public view, answer grading, share text | `zod`                         |
-| `packages/pipeline` | Typed stages, model config, prompts, evals, `validate:content`                                                      | `shared`, `@anthropic-ai/sdk` |
-| `apps/web`          | Next.js App Router game, route handlers, `ContentSource`                                                            | `shared`                      |
-| `tools/review`      | Local review UI (placeholder)                                                                                       | —                             |
+| Package             | Role                                                                                                                | Depends on                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `packages/shared`   | Zod schemas (source of truth), inferred types, pure functions: date gating, public view, answer grading, share text | `zod`                                |
+| `packages/db`       | Neon Postgres stores, migrations, role checks                                                                       | `shared`, `@neondatabase/serverless` |
+| `packages/pipeline` | The stages and their commands, model config, example prompts, evals, `validate:content`                             | `shared`, `db`, `@anthropic-ai/sdk`  |
+| `apps/web`          | Next.js App Router game, route handlers, `ContentSource`                                                            | `shared`, `db`                       |
+| `tools/security`    | Secret and puzzle scanners, repo guard tests                                                                        | —                                    |
+| `tools/icons`       | Renders the app icons                                                                                               | —                                    |
 
 `shared` exports TypeScript source directly; Next.js compiles it via `transpilePackages`, and
 Vitest and `tsx` run it as-is. There is no separate build step for libraries.
@@ -92,19 +94,22 @@ The app depends on a `ContentSource` interface, not on storage:
 
 - `FileContentSource` reads one JSON file per day from a folder. It powers local dev and
   tests using `content-example/`, with archive access on so the past sample days load.
-- A Postgres source (Neon + Drizzle) will serve production. It is not built yet.
+- `PostgresContentSource` reads published days from Neon in production, with no archive access.
 
-## Content flow (planned)
+`DATABASE_URL` decides: set means Postgres, empty means files.
 
-1. The pipeline runs in the private `fibble-content` repo, importing `@fibble/pipeline` at a
-   pinned version and using private production prompts.
-2. Approved days are stored there as `bank/YYYY-MM-DD.json` and validated with the shared
-   schema (`pnpm validate:content path/to/bank`).
-3. A nightly GitHub Action upserts **today through today + 3** into the production database.
-   The buffer covers a failed run; the API's date gate keeps future days hidden.
-4. Secrets (database URL, search API key) live in GitHub Actions secrets and Vercel
-   environment variables, never in either repo. Claude access needs no stored key: `ant auth
-login` locally and workload identity federation in Actions
+## Content flow
+
+1. The pipeline runs in the private `fibble-content` repo. It pins a commit of this repo and runs
+   the `pnpm` commands from it, with private production prompts.
+2. `pnpm build-days` turns approved rounds into `bank/YYYY-MM-DD.json` there, skipping repeats. CI
+   checks each day against the shared schema (`pnpm validate:content path/to/bank`).
+3. A nightly GitHub Action publishes **today through today + 3** to the production database. The
+   buffer covers a failed run, and the API's date gate keeps future days hidden. A day that's
+   already live is never changed, except by the kill switch ([ADR 0015](adr/0015-kill-switch.md)).
+4. Secrets live in 1Password, GitHub Actions secrets and Vercel environment variables, never in
+   either repo ([security.md](security.md)). Claude needs no stored key: the paid stages run on a
+   developer's machine, signed in with `ant auth login`
    ([ADR 0005](adr/0005-verification-search-and-keyless-auth.md)).
 
 ## Pipeline and models
@@ -114,9 +119,9 @@ See [ADR 0004](adr/0004-model-per-stage.md) and
 
 | Stage                                           | Model               |
 | ----------------------------------------------- | ------------------- |
-| Lie generation, entailment check                | `claude-opus-5-5`   |
-| Lie verification judge                          | `claude-sonnet-5-5` |
-| Classification, rewording drafts, style spotter | `claude-haiku-5-5`  |
+| Fun ranking, lie generation, entailment check   | `claude-opus-5-5`   |
+| Lie verification judge, plausibility rating     | `claude-sonnet-5-5` |
+| Rewording drafts, search queries, style spotter | `claude-haiku-5-5`  |
 
-Every stage is typed in [`packages/pipeline/src/types.ts`](../packages/pipeline/src/types.ts)
-and currently throws `NotImplementedError`.
+Each stage has a folder in `packages/pipeline/src/` and a command in `packages/pipeline/scripts/`.
+Paid commands save each result as it arrives, so a crash or a budget stop keeps the finished ones.

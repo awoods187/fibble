@@ -693,3 +693,16 @@ set run, with no new searches ($0.65). All 22 true statements were still caught,
 still weren't called true. It also planted fake instructions and a forged Wikipedia result in the evidence for
 four true statements. **The old wording resisted all of those too,** so this is a safeguard, not a fix
 for a failure we could show.
+
+### Follow-up: less unused code, and docs that match
+
+Claude deleted the pipeline's first scaffolding after checking that neither repo used it: seven
+`src/stages/` files, two of them placeholders that only threw an error, the package's unused entry
+point, and the `tools/review/` placeholder. It rewrote the parts of the docs that called finished
+work "planned", cut `.gitignore` from 197 lines, mostly boilerplate, to 51, and added
+`CONTRIBUTING.md`. Two checks were worth making:
+
+- **Cutting an ignore list can expose secrets,** so the old and new lists were compared on the same
+  paths. Node's crash reports stayed ignored because they include every environment variable.
+- **An empty setting isn't an unset one.** `.env.example` was missing `FIBBLE_CONTENT_DIR`, but
+  copying an empty value would have left local play with no puzzles, so it's commented out.

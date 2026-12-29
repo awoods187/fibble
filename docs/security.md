@@ -1,12 +1,18 @@
 # Security
 
-What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
+What Fibble protects, how, and what's still open. Last reviewed 2026-12-28.
+
+## Reporting a security problem
+
+[Report it privately](https://github.com/awoods187/fibble/security/advisories/new), not in a public
+issue. That includes any way to see a puzzle before its day. What we already know about is under
+[Known gaps](#known-gaps).
 
 ## What we protect
 
 | Asset                                          | Where it lives                                      | Risk if exposed                                        |
 | ---------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------ |
-| Claude API access                              | No key exists: `ant auth login` and federation      | Spend on our account                                   |
+| Claude API access                              | No key exists: `ant auth login`                     | Spend on our account                                   |
 | Tavily key (`SEARCH_API_KEY`)                  | `fibble-content` Actions secret, local `.env.local` | Spend on our account                                   |
 | Database: reader (`DATABASE_URL`)              | Vercel env var (Production), 1Password              | Read published days: at most 4 ahead; add junk reports |
 | Database: publisher (`DATABASE_URL_PUBLISHER`) | `fibble-content` Actions secret, 1Password          | Insert and update days; never delete                   |
@@ -15,8 +21,8 @@ What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
 
 ## Keeping keys out of the code
 
-- **No Claude key.** Locally the SDK uses the `ant auth login` profile; in CI, GitHub's
-  OIDC token is exchanged for short-lived access (workload identity federation). The
+- **No Claude key.** The SDK uses the `ant auth login` profile. No workflow calls Claude; one that
+  did would swap GitHub's OIDC token for short-lived access (workload identity federation). The
   `fibble` Console workspace has a monthly spend cap. See
   [ADR 0005](adr/0005-verification-search-and-keyless-auth.md).
 - **`pnpm check:secrets`** (`tools/security/`) scans every committable file for Anthropic,
@@ -60,8 +66,8 @@ What Fibble protects, how, and what's still open. Last reviewed 2026-11-25.
 
 ## Who can use our accounts
 
-- **Claude:** only our `ant` login and, once set up, a federation rule that accepts tokens
-  from `awoods187/fibble-content` workflows on `main` only.
+- **Claude:** only our `ant` login. If a workflow ever needs it, the federation rule should accept
+  tokens from `awoods187/fibble-content` workflows on `main` only.
 - **Database (ADR 0012):** two least-privilege roles. The app's `fibble_reader` can only
   `SELECT` puzzles and `INSERT` problem reports (ADR 0014); the publish job's `fibble_publisher` can insert and update but never delete.
   The owner's connection string is stored nowhere. `pnpm db:check` verifies the privileges.
@@ -115,11 +121,11 @@ reason and item numbers, and a person approves every round.
 
 ## Known gaps
 
-| Gap                                                       | Plan                                                             |
-| --------------------------------------------------------- | ---------------------------------------------------------------- |
-| Anyone can POST every choice to a round and learn the lie | One graded answer per round per player, once the database exists |
-| `fibble-content` `main` isn't protected (GitHub Free)     | GitHub Pro, or keep the honor system                             |
-| `robots.txt`, `ai.txt` and `llms.txt` can be ignored      | Rate limiting and bot rules at the edge                          |
+| Gap                                                       | Plan                                                       |
+| --------------------------------------------------------- | ---------------------------------------------------------- |
+| Anyone can POST every choice to a round and learn the lie | Accepted: it only spoils their own game (PRD section 6)    |
+| `fibble-content` `main` isn't protected (GitHub Free)     | GitHub Pro, or keep the honor system                       |
+| `robots.txt`, `ai.txt` and `llms.txt` can be ignored      | The `/api/` rate limit slows them; bot rules could do more |
 
 ## If a secret leaks
 
