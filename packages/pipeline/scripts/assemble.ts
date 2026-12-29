@@ -17,7 +17,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { assembleRounds, isFinalUnassembled } from '../src/assemble/run';
+import { assembleRounds, settledPairs } from '../src/assemble/run';
 import { CandidateRoundSchema, UnassembledSchema } from '../src/assemble/schemas';
 import { GenerationRecordSchema } from '../src/generate/schemas';
 import { describeTells } from '../src/generate/tells';
@@ -25,7 +25,7 @@ import { AnthropicLlmClient, Budget } from '../src/llm';
 import { STYLE_SPOTTER } from '../src/models';
 import { EXAMPLE_PROMPTS_DIR, loadPrompt } from '../src/prompts';
 import { RewordedTruthSchema } from '../src/reword/schemas';
-import { overwriteProblem, readRows, startRows } from '../src/run-file';
+import { overwriteProblem, readRows, resumeProblem, startRows, stopOn } from '../src/run-file';
 import { VerifiedLieSchema } from '../src/verify/schemas';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -91,18 +91,33 @@ if (args['dry-run']) {
 
 const outFile = resolve(base, args.out);
 const unassembledFile = `${outFile.replace(/\.jsonl$/, '')}.unassembled.jsonl`;
-const problem = overwriteProblem([outFile, unassembledFile], args.resume);
-if (problem) {
-  console.error(problem);
-  process.exit(1);
-}
-const done = {
+stopOn(overwriteProblem([outFile, unassembledFile], args.resume));
+const saved = {
   rounds: args.resume ? readRows(outFile, CandidateRoundSchema) : [],
-  unassembled: args.resume
-    ? readRows(unassembledFile, UnassembledSchema).filter(isFinalUnassembled)
-    : [],
+  unassembled: args.resume ? readRows(unassembledFile, UnassembledSchema) : [],
 };
+const pair = (r: { truthIds: [string, string] }) => r.truthIds.join('|');
+const inputPairs = new Set(records.map(pair));
+stopOn(
+  resumeProblem(
+    outFile,
+    saved.rounds.map((r) => ({ inputIds: [pair(r)], promptVersion: r.trace.promptVersion })),
+    inputPairs,
+    prompt.version,
+  ),
+);
+stopOn(
+  resumeProblem(
+    unassembledFile,
+    saved.unassembled.map((u) => ({ inputIds: [pair(u)] })),
+    inputPairs,
+    prompt.version,
+  ),
+);
+const done = settledPairs(records, verified, saved, args.samples);
 if (args.resume) {
+  const dropped = saved.rounds.length - done.rounds.length;
+  if (dropped) console.log(`Redoing ${dropped} round(s) whose lie has since failed verification`);
   console.log(
     `Resuming: ${done.rounds.length} round(s) already assembled, ${done.unassembled.length} pair(s) ruled out`,
   );
@@ -140,6 +155,10 @@ for (const r of rounds) {
 }
 for (const u of unassembled)
   console.log(`  not assembled (${u.truthIds.join(' + ')}): ${u.reason}`);
+const unfinished = unassembled.filter((u) => u.reason.startsWith('Budget reached')).length;
+if (unfinished) {
+  console.log(`  budget reached with ${unfinished} pair(s) unfinished: run again with --resume`);
+}
 const all = rounds.flatMap((r) => [
   r.spotterDetectionRate,
   ...r.alternates.map((a) => a.spotterDetectionRate),

@@ -52,15 +52,12 @@ export const maxGreat = (batch: number) => Math.max(1, Math.floor(batch * MAX_GR
 /**
  * The rankings an interrupted run saved. That run also saved the truths it hadn't reached,
  * with whatever ranking they came in with, so one that matches the input doesn't count.
- * Throws if it saved truths that aren't in the input: resuming would drop their rankings.
  */
 export function savedRankings(input: RewordedTruth[], saved: RewordedTruth[]): Map<string, Fun> {
   const before = new Map(input.map((t) => [t.candidateId, JSON.stringify(t.fun)]));
-  const unknown = saved.filter((t) => !before.has(t.candidateId)).length;
-  if (unknown) throw new Error(`${unknown} saved truth(s) aren't in the input: wrong file?`);
   return new Map(
     saved.flatMap((t) =>
-      t.fun && before.get(t.candidateId) !== JSON.stringify(t.fun)
+      t.fun && before.has(t.candidateId) && before.get(t.candidateId) !== JSON.stringify(t.fun)
         ? [[t.candidateId, t.fun] as const]
         : [],
     ),

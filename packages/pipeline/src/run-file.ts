@@ -34,6 +34,49 @@ export function overwriteProblem(files: string[], resume: boolean): string | und
   ].join('\n');
 }
 
+/** Where a saved result came from: the input items it's about, and the prompts that made it. */
+export interface SavedResult {
+  inputIds: string[];
+  promptVersion?: string;
+}
+
+/**
+ * Why saved results can't be resumed, or undefined if they can. Another input's results would
+ * mix two batches in one file; another prompt version's would be reported as this one's.
+ */
+export function resumeProblem(
+  file: string,
+  saved: SavedResult[],
+  inputIds: Set<string>,
+  promptVersion: string,
+): string | undefined {
+  const foreign = saved.filter((r) => r.inputIds.some((id) => !inputIds.has(id))).length;
+  if (foreign) {
+    return [
+      `Stopped before spending anything: ${foreign} of ${saved.length} result(s) aren't from this input, in`,
+      `  ${file}`,
+      'Check the input file, or choose another --out.',
+    ].join('\n');
+  }
+  const versions = saved.flatMap((r) => (r.promptVersion ? [r.promptVersion] : []));
+  const others = [...new Set(versions)].filter((v) => v !== promptVersion);
+  if (others.length) {
+    return [
+      `Stopped before spending anything: this run uses the ${promptVersion} prompts, but ${others.join(' and ')} made`,
+      `  ${file}`,
+      'Pass the same --prompts, or choose another --out.',
+    ].join('\n');
+  }
+  return undefined;
+}
+
+/** End the script with a message if there's a problem. */
+export function stopOn(problem: string | undefined): void {
+  if (!problem) return;
+  console.error(problem);
+  process.exit(1);
+}
+
 /**
  * The rows an earlier run saved; none if the file doesn't exist. A last line cut off by a
  * crash is skipped with a warning. Any other bad line throws, so nothing is dropped silently.

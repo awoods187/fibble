@@ -156,14 +156,12 @@ describe('saving and resuming', () => {
     expect(truths.filter((t) => t.fun?.tier === 'fine')).toHaveLength(11);
   });
 
-  it('ignores rankings the truths came in with, and refuses truths from another file', () => {
+  it('ignores rankings the truths came in with, and truths from another file', () => {
     const old = { ...truth(1), fun: { ...fine, reason: 'from an earlier batch' } };
     const input = [old, truth(2), truth(3)];
     const saved = [old, { ...truth(2), fun: fine }, truth(3)];
     expect([...savedRankings(input, saved)]).toEqual([['t2', fine]]);
-    expect(() => savedRankings(input, [truth(9)])).toThrow(
-      /1 saved truth\(s\) aren't in the input/,
-    );
+    expect(savedRankings(input, [{ ...truth(9), fun: fine }]).size).toBe(0);
   });
 });
 

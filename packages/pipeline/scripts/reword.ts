@@ -35,7 +35,7 @@ import {
   rewordCandidates,
 } from '../src/reword/run';
 import { RejectionSchema, RewordedTruthSchema } from '../src/reword/schemas';
-import { overwriteProblem, readRows, startRows } from '../src/run-file';
+import { overwriteProblem, readRows, resumeProblem, startRows, stopOn } from '../src/run-file';
 import { CandidateSchema } from '../src/schemas';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -118,16 +118,19 @@ if (args['dry-run']) {
   process.exit(0);
 }
 
-const problem = overwriteProblem([outFile, rejectedFile], args.resume);
-if (problem) {
-  console.error(problem);
-  process.exit(1);
-}
+stopOn(overwriteProblem([outFile, rejectedFile], args.resume));
 const keptTruths = args.resume ? readRows(outFile, RewordedTruthSchema) : [];
-const keptRejections = args.resume
-  ? readRows(rejectedFile, RejectionSchema).filter(isFinalRejection)
-  : [];
+const savedRejections = args.resume ? readRows(rejectedFile, RejectionSchema) : [];
+const keptRejections = savedRejections.filter(isFinalRejection);
 if (args.resume) {
+  // Every id in the file, not just the first --limit.
+  const inputIds = new Set(
+    lines.map((l) => z.looseObject({ id: z.string() }).parse(JSON.parse(l)).id),
+  );
+  const from = (rows: { candidateId: string; trace: { promptVersion: string } }[]) =>
+    rows.map((r) => ({ inputIds: [r.candidateId], promptVersion: r.trace.promptVersion }));
+  stopOn(resumeProblem(outFile, from(keptTruths), inputIds, prompts.reword.version));
+  stopOn(resumeProblem(rejectedFile, from(savedRejections), inputIds, prompts.reword.version));
   console.log(
     `Resuming: ${keptTruths.length} accepted and ${keptRejections.length} rejected already; the counts below are for the rest`,
   );

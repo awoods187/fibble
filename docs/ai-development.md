@@ -586,6 +586,11 @@ answer stopped the whole run. It's now recorded as one rejection, as the code ha
 Two smaller fixes: dropped calls now count towards the budget, and a lie needs answers to at least
 half its spotter samples. Before, a run that hit its budget could pass a lie on a single guess.
 
+A code review of the PR then found that `--resume` trusted too much. It kept verdicts reached while
+web search was down, results from other prompts or another batch, and rounds picked before every lie
+was scored. Each was reproduced first, then fixed with a test. Checking them turned up one more: a
+round was kept even after a recheck found that its lie was true.
+
 ### Follow-up: places give lies away too
 
 The prompt that fixed batch 1's dates told the model to look beyond Europe, and it overdid it:

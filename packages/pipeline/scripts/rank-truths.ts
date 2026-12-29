@@ -19,7 +19,14 @@ import { AnthropicLlmClient, Budget } from '../src/llm';
 import { EXAMPLE_PROMPTS_DIR, loadPrompt, render } from '../src/prompts';
 import { maxGreat, RANK_BATCH_SIZE, rankTruths, savedRankings } from '../src/rank/run';
 import { RewordedTruthSchema } from '../src/reword/schemas';
-import { overwriteProblem, readRows, replaceFile, toJsonl } from '../src/run-file';
+import {
+  overwriteProblem,
+  readRows,
+  replaceFile,
+  resumeProblem,
+  stopOn,
+  toJsonl,
+} from '../src/run-file';
 
 const base = process.env.INIT_CWD ?? process.cwd();
 const { values } = parseArgs({
@@ -72,18 +79,25 @@ if (args['dry-run']) {
 }
 
 const outFile = resolve(base, args.out);
-const problem =
+stopOn(
   outFile === resolve(base, args.in)
     ? '--in and --out must be different files, so the unranked truths are never replaced.'
-    : overwriteProblem([outFile], args.resume);
-if (problem) {
-  console.error(problem);
-  process.exit(1);
-}
-const done = args.resume
-  ? savedRankings(truths, readRows(outFile, RewordedTruthSchema))
-  : undefined;
-if (done) console.log(`Resuming: ${done.size} truth(s) already ranked`);
+    : overwriteProblem([outFile], args.resume),
+);
+const saved = args.resume ? readRows(outFile, RewordedTruthSchema) : [];
+const done = savedRankings(truths, saved);
+stopOn(
+  resumeProblem(
+    outFile,
+    saved.map((t) => ({
+      inputIds: [t.candidateId],
+      promptVersion: done.get(t.candidateId)?.promptVersion,
+    })),
+    new Set(truths.map((t) => t.candidateId)),
+    prompt.version,
+  ),
+);
+if (args.resume) console.log(`Resuming: ${done.size} truth(s) already ranked`);
 
 const budget = new Budget(args.budget);
 const result = await rankTruths(

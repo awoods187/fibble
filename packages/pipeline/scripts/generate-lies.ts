@@ -51,8 +51,8 @@ import { AnthropicLlmClient, Budget } from '../src/llm';
 import { MODELS, PRICES } from '../src/models';
 import { EXAMPLE_PROMPTS_DIR, loadPrompt, render } from '../src/prompts';
 import { RewordedTruthSchema } from '../src/reword/schemas';
-import { overwriteProblem, readRows, startRows } from '../src/run-file';
-import { verifyLies } from '../src/verify/run';
+import { overwriteProblem, readRows, resumeProblem, startRows, stopOn } from '../src/run-file';
+import { needsRecheck, settledVerdicts, verifyLies } from '../src/verify/run';
 import { MIN_PLAUSIBILITY, VerifiedLieSchema } from '../src/verify/schemas';
 import { TavilyClient } from '../src/verify/tavily';
 
@@ -154,11 +154,26 @@ if (args['dry-run']) {
   process.exit(0);
 }
 
-const problem = overwriteProblem(args.verify ? [outFile, verifiedFile] : [outFile], args.resume);
-if (problem) {
-  console.error(problem);
-  process.exit(1);
-}
+stopOn(overwriteProblem(args.verify ? [outFile, verifiedFile] : [outFile], args.resume));
+const savedRecords = args.resume ? readRows(outFile, GenerationRecordSchema) : [];
+const savedVerdicts = args.resume && args.verify ? readRows(verifiedFile, VerifiedLieSchema) : [];
+stopOn(
+  resumeProblem(
+    outFile,
+    savedRecords.map((r) => ({ inputIds: r.truthIds, promptVersion: r.trace.promptVersion })),
+    new Set(truths.map((t) => t.candidateId)),
+    prompt.version,
+  ),
+);
+// Only the prompts: a verdict whose lie is gone from --out is dropped below, not a mix-up.
+stopOn(
+  resumeProblem(
+    verifiedFile,
+    savedVerdicts.map((v) => ({ inputIds: [], promptVersion: v.trace.promptVersion })),
+    new Set(),
+    prompt.version,
+  ),
+);
 
 let tavily: TavilyClient | undefined;
 if (args.verify) {
@@ -178,9 +193,7 @@ const llm = new AnthropicLlmClient();
 const budget = new Budget(args.budget);
 const ctx = { promptVersion: prompt.version, dryRun: false, now: new Date() };
 
-const keptRecords = args.resume
-  ? readRows(outFile, GenerationRecordSchema).filter((r) => !r.error)
-  : [];
+const keptRecords = savedRecords.filter((r) => !r.error);
 if (args.resume) console.log(`Resuming: ${keptRecords.length} pair(s) already done`);
 const { records: newRecords, notStarted } = await generateForPairs(
   remainingPairs(pairs, keptRecords),
@@ -214,10 +227,7 @@ if (tavily) {
     plausibility: await loadPrompt(promptsDir, 'plausibility'),
   };
   const wiki = new WikiClient({ cacheDir: join(resolve(base, args.cache), 'wikipedia') });
-  const lieIds = new Set(lies.map((l) => l.id));
-  const keptVerified = args.resume
-    ? readRows(verifiedFile, VerifiedLieSchema).filter((v) => !v.error && lieIds.has(v.lie.id))
-    : [];
+  const keptVerified = settledVerdicts(lies, savedVerdicts, args['min-plausibility']);
   const alreadyVerified = new Set(keptVerified.map((v) => v.lie.id));
   const { verified: newVerified, stats } = await verifyLies(
     lies
@@ -236,6 +246,10 @@ if (tavily) {
   );
   const verified = [...keptVerified, ...newVerified];
   if (stats.notStarted) console.log(`  lies not verified (budget reached): ${stats.notStarted}`);
+  const weak = verified.filter(needsRecheck).length;
+  if (weak) {
+    console.log(`  incomplete, because a call or a search failed: ${weak}; --resume rechecks them`);
+  }
 
   const report = gate2Report(pairs, records, verified);
   await writeFile(`${stem}.gate2.json`, JSON.stringify(report, null, 2) + '\n');

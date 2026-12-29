@@ -10,8 +10,15 @@ import {
 } from '../llm';
 import { parsePrompt } from '../prompts';
 import type { StageContext } from '../types';
-import { formatEvidence, mergeEvidence, passes, verifyLies } from './run';
-import { type Evidence, type LieInput, VerifiedLieSchema } from './schemas';
+import {
+  formatEvidence,
+  mergeEvidence,
+  needsRecheck,
+  passes,
+  settledVerdicts,
+  verifyLies,
+} from './run';
+import { type Evidence, type LieInput, type VerifiedLie, VerifiedLieSchema } from './schemas';
 import type { TavilyClient, WebHit } from './tavily';
 
 const CTX: StageContext = {
@@ -317,5 +324,50 @@ describe('helpers', () => {
     expect(passes('supported', 5)).toBe(false);
     expect(passes('no-evidence', 2, 2)).toBe(true);
     expect(passes('supported', 5, 2)).toBe(false);
+  });
+});
+
+describe('which saved verdicts stand', () => {
+  const verdict = (fields: Partial<VerifiedLie> = {}): VerifiedLie => ({
+    lie: LIE,
+    queries: [],
+    evidence: [],
+    label: 'no-evidence',
+    plausibility: 4,
+    judgeRationale: '',
+    citedEvidence: [],
+    passed: true,
+    searchErrors: [],
+    usage: [],
+    webSearches: 0,
+    trace: { stage: 'verify', promptVersion: 'x', createdAt: '2026-11-25T00:00:00.000Z' },
+    ...fields,
+  });
+  const down = { searchErrors: ['web: HTTP 432'] };
+
+  it('rechecks a verdict with a failed call, or one that passed despite a failed search', () => {
+    expect(needsRecheck(verdict())).toBe(false);
+    expect(needsRecheck(verdict({ error: 'no-retrieval', label: undefined }))).toBe(true);
+    expect(needsRecheck(verdict({ plausibility: undefined, passed: false }))).toBe(true);
+    expect(needsRecheck(verdict(down))).toBe(true);
+  });
+
+  it("doesn't pay to recheck a failed search when the lie failed anyway", () => {
+    expect(needsRecheck(verdict({ ...down, label: 'supported', passed: false }))).toBe(false);
+    expect(needsRecheck(verdict({ ...down, plausibility: 2, passed: false }))).toBe(false);
+  });
+
+  it('drops verdicts on other text or an unknown lie, even with the same id', () => {
+    expect(settledVerdicts([LIE], [verdict()])).toEqual([verdict()]);
+    expect(settledVerdicts([{ ...LIE, text: 'Reworded.' }], [verdict()])).toEqual([]);
+    expect(settledVerdicts([], [verdict()])).toEqual([]);
+  });
+
+  it("works out who passed again with this run's plausibility floor", () => {
+    const low = verdict({ plausibility: 2, passed: false });
+    expect(settledVerdicts([LIE], [low], 2)[0]?.passed).toBe(true);
+    expect(settledVerdicts([LIE], [verdict({ plausibility: 3 })], 4)[0]?.passed).toBe(false);
+    // Passing now makes its failed search matter.
+    expect(settledVerdicts([LIE], [{ ...low, ...down }], 2)).toEqual([]);
   });
 });

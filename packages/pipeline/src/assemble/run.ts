@@ -32,8 +32,8 @@ export interface AssembleOptions {
 }
 
 export interface AssembleRunOptions extends AssembleOptions {
-  /** What an interrupted run already saved: those pairs are skipped. */
-  done?: { rounds: CandidateRound[]; unassembled: Unassembled[] };
+  /** Pairs to skip, from settledPairs. */
+  done?: SettledPairs;
   /** Called with each result as soon as it exists, so a crash loses at most one truth pair. */
   onRound?: (round: CandidateRound) => void;
   onUnassembled?: (pair: Unassembled) => void;
@@ -124,14 +124,59 @@ export function rankLies(scores: LieScore[]): LieScore[] {
   );
 }
 
-const TOO_EASY = `Every lie was spotted more than ${STYLE_SPOTTER.maxDetectionRate * 100}% of the time`;
-
-/** False for a pair the run didn't finish scoring, or that costs nothing to look at again. */
-export const isFinalUnassembled = (u: Unassembled): boolean => u.reason === TOO_EASY;
-
 /** Answers a lie needs before the spotter's detection rate says anything. */
 export const minAnswers = (samples: number): number =>
   Math.ceil(samples * STYLE_SPOTTER.minAnsweredShare);
+
+const pairKey = (r: { truthIds: [string, string] }) => r.truthIds.join('|');
+
+/** The pairs an interrupted run finished, which `--resume` skips. */
+export interface SettledPairs {
+  rounds: CandidateRound[];
+  unassembled: Unassembled[];
+}
+
+/**
+ * Which saved pairs still stand, given today's verdicts.
+ * - A round stands unless its lie has since failed verification. An alternate that has failed
+ *   is taken off it, so the reviewer can't choose it.
+ * - A pair ruled out stands only if every lie that passes now was scored on enough answers and
+ *   was too easy. That's decided from the scores, not the saved reason: older files gave the
+ *   same reason when the budget ran out part-way.
+ */
+export function settledPairs(
+  records: GenerationRecord[],
+  verified: VerifiedLie[],
+  saved: SettledPairs,
+  samples: number = STYLE_SPOTTER.samples,
+): SettledPairs {
+  const passed = new Map(verified.map((v) => [v.lie.id, v.passed]));
+  const stillFine = (lieId: string) => passed.get(lieId) !== false;
+  const lies = new Map(
+    records.map((r) => [pairKey(r), r.accepted.filter((l) => passed.get(l.id))]),
+  );
+  const tooEasy = (u: Unassembled) => {
+    const scores = new Map(u.alternates.map((a) => [a.lieId, a]));
+    const current = lies.get(pairKey(u)) ?? [];
+    return (
+      current.length > 0 &&
+      current.every((l) => {
+        const s = scores.get(l.id);
+        return (
+          s !== undefined &&
+          s.spotterSamples >= minAnswers(samples) &&
+          s.spotterDetectionRate > STYLE_SPOTTER.maxDetectionRate
+        );
+      })
+    );
+  };
+  return {
+    rounds: saved.rounds
+      .filter((r) => stillFine(r.lieId))
+      .map((r) => ({ ...r, alternates: r.alternates.filter((a) => stillFine(a.lieId)) })),
+    unassembled: saved.unassembled.filter(tooEasy),
+  };
+}
 
 export interface AssembleResult {
   rounds: CandidateRound[];
@@ -158,14 +203,11 @@ export async function assembleRounds(
   };
 
   const doneRounds = opts.done?.rounds ?? [];
-  const key = (r: { truthIds: [string, string] }) => r.truthIds.join('|');
-  const done = new Set(
-    [...doneRounds, ...(opts.done?.unassembled ?? []).filter(isFinalUnassembled)].map(key),
-  );
+  const done = new Set([...doneRounds, ...(opts.done?.unassembled ?? [])].map(pairKey));
 
   // Truth pairs still to do, each with its lies that passed verification.
   const work = records.flatMap((r) => {
-    if (done.has(key(r))) return [];
+    if (done.has(pairKey(r))) return [];
     const a = byId.get(r.truthIds[0]);
     const b = byId.get(r.truthIds[1]);
     const lies = r.accepted.filter((l) => verdicts.get(l.id)?.passed);
@@ -214,15 +256,21 @@ export async function assembleRounds(
       });
     }
     const ranked = rankLies(scores);
-    const best = ranked.find(
-      (s) => s.spotterSamples >= needed && s.spotterDetectionRate <= STYLE_SPOTTER.maxDetectionRate,
-    );
+    const tooFew = scores.some((s) => s.spotterSamples < needed);
+    // Don't settle for the best lie so far: a better one may be among those not scored yet, and
+    // --resume skips a pair that has its round.
+    const cutShort = opts.budget.exhausted && (scores.length < lies.length || tooFew);
+    const best = cutShort
+      ? undefined
+      : ranked.find(
+          (s) =>
+            s.spotterSamples >= needed && s.spotterDetectionRate <= STYLE_SPOTTER.maxDetectionRate,
+        );
     if (!best) {
-      let reason = TOO_EASY;
+      let reason = `Every lie was spotted more than ${STYLE_SPOTTER.maxDetectionRate * 100}% of the time`;
       if (!scores.length) reason = 'Budget reached before scoring';
-      else if (scores.length < lies.length) reason = 'Budget reached before every lie was scored';
-      else if (scores.some((s) => s.spotterSamples < needed))
-        reason = `Too few spotter answers to judge every lie (each needs ${needed})`;
+      else if (cutShort) reason = 'Budget reached before every lie was scored';
+      else if (tooFew) reason = `Too few spotter answers to judge every lie (each needs ${needed})`;
       skip({ truthIds: record.truthIds, reason, alternates: ranked });
       continue;
     }

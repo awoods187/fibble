@@ -32,12 +32,14 @@ import { WikiClient } from '../src/harvest/wiki-client';
 import { AnthropicLlmClient, Budget } from '../src/llm';
 import { MODELS, PRICES } from '../src/models';
 import { EXAMPLE_PROMPTS_DIR, loadPrompt, render } from '../src/prompts';
-import { overwriteProblem, readRows, startRows } from '../src/run-file';
+import { overwriteProblem, readRows, resumeProblem, startRows, stopOn } from '../src/run-file';
 import {
   JUDGE_MAX_TOKENS,
   MAX_QUERIES,
+  needsRecheck,
   PLAUSIBILITY_MAX_TOKENS,
   QUERIES_MAX_TOKENS,
+  settledVerdicts,
   verifyLies,
 } from '../src/verify/run';
 import { LieInputSchema, VerifiedLieSchema } from '../src/verify/schemas';
@@ -127,11 +129,16 @@ if (args['dry-run']) {
   process.exit(0);
 }
 
-const problem = overwriteProblem([outFile], args.resume);
-if (problem) {
-  console.error(problem);
-  process.exit(1);
-}
+stopOn(overwriteProblem([outFile], args.resume));
+const saved = args.resume ? readRows(outFile, VerifiedLieSchema) : [];
+stopOn(
+  resumeProblem(
+    outFile,
+    saved.map((v) => ({ inputIds: [v.lie.id], promptVersion: v.trace.promptVersion })),
+    new Set(allLies.map((l) => l.id)),
+    prompts.judge.version,
+  ),
+);
 
 // Load SEARCH_API_KEY without ever printing it.
 const envFile = resolve(base, args['env-file']);
@@ -149,9 +156,7 @@ const tavily = new TavilyClient({
 });
 const budget = new Budget(args.budget);
 
-// Lies that couldn't be judged are tried again.
-const saved = args.resume ? readRows(outFile, VerifiedLieSchema) : [];
-const kept = saved.filter((v) => !v.error);
+const kept = settledVerdicts(allLies, saved);
 const done = new Set(kept.map((v) => v.lie.id));
 if (args.resume) {
   console.log(
@@ -177,6 +182,10 @@ console.log(
   `  passed: ${stats.passed}; labels: ${JSON.stringify(stats.labels)}; low plausibility: ${stats.lowPlausibility}`,
 );
 if (stats.notStarted) console.log(`  not started (budget reached): ${stats.notStarted}`);
+const weak = verified.filter(needsRecheck).length;
+if (weak) {
+  console.log(`  incomplete, because a call or a search failed: ${weak}; --resume rechecks them`);
+}
 for (const [model, m] of budget.byModel) {
   console.log(
     `  ${model}: ${m.calls} call(s), ${m.inputTokens} in / ${m.outputTokens} out tokens, ~$${m.usd.toFixed(4)}`,

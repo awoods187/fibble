@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { overwriteProblem, readRows, replaceFile, startRows, toJsonl } from './run-file';
+import {
+  overwriteProblem,
+  readRows,
+  replaceFile,
+  resumeProblem,
+  startRows,
+  stopOn,
+  toJsonl,
+} from './run-file';
 
 const Row = z.strictObject({ id: z.string() });
 let dir: string;
@@ -42,6 +50,46 @@ describe('overwriteProblem', () => {
     expect(overwriteProblem([file], false)).toBeUndefined();
     writeFileSync(file, '{"id":"a"}\n');
     expect(overwriteProblem([file], true)).toBeUndefined();
+  });
+});
+
+describe('resumeProblem', () => {
+  const input = new Set(['a', 'b']);
+  const check = (saved: Parameters<typeof resumeProblem>[1]) =>
+    resumeProblem('out.jsonl', saved, input, 'v2');
+
+  it("allows this input's results from the same prompts", () => {
+    expect(check([])).toBeUndefined();
+    expect(check([{ inputIds: ['a', 'b'], promptVersion: 'v2' }, { inputIds: ['b'] }])).toBe(
+      undefined,
+    );
+  });
+
+  it('refuses results from another input, saying how many', () => {
+    const problem = check([{ inputIds: ['a'] }, { inputIds: ['a', 'z'] }]);
+    expect(problem).toMatch(/1 of 2 result\(s\) aren't from this input/);
+    expect(problem).toContain('out.jsonl');
+  });
+
+  it('refuses results made with other prompts, naming both versions', () => {
+    const problem = check([
+      { inputIds: ['a'], promptVersion: 'v1' },
+      { inputIds: ['b'], promptVersion: 'v2' },
+    ]);
+    expect(problem).toMatch(/this run uses the v2 prompts, but v1 made/);
+  });
+});
+
+describe('stopOn', () => {
+  it('ends the script with the problem, and does nothing without one', () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stopOn(undefined);
+    expect(exit).not.toHaveBeenCalled();
+    stopOn('wrong file');
+    expect(error).toHaveBeenCalledWith('wrong file');
+    expect(exit).toHaveBeenCalledWith(1);
+    vi.restoreAllMocks();
   });
 });
 
