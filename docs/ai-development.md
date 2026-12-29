@@ -639,3 +639,17 @@ player had started a game or left by then. It now decides after the reply. The r
 to keep got simpler too: any game from yesterday whose results haven't been seen.
 
 The checks are now Playwright tests (`apps/web/e2e/days.spec.ts`).
+
+### Follow-up: alerts
+
+Problem reports, errors and outages now lead to an email ([ADR 0020](adr/0020-alerts.md)). Claude
+proposed the approach and Andy agreed to it before any code was written: PostHog's own alerts, plus an
+outside uptime service, instead of adding Sentry.
+
+The obvious health page would have caused the outage it was meant to catch. An uptime service asks
+every few minutes, and each query wakes the database, which on Neon's free plan may only be awake for
+about 400 hours a month. It now asks once an hour, and more often only while something is wrong.
+
+Unit tests can't show what the built server sends, so one script ran it against a fake database and a
+fake PostHog, through an outage and back. It confirmed that no error text left the server, that three
+health checks made one query, and that a report is still stored when PostHog is down.

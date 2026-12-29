@@ -1,12 +1,23 @@
-import { CATEGORIES, type GameEvent, GameEventSchema } from '@fibble/shared';
+import {
+  CATEGORIES,
+  type ErrorPageEvent,
+  ErrorPageEventSchema,
+  type GameEvent,
+  GameEventSchema,
+} from '@fibble/shared';
 import type { ContentSource } from './content';
+import { captureQuietly } from './events';
 import { getPlayablePuzzle, isJsonRequest, json, notJson, readSmallJson } from './puzzle-service';
 
 export type EventProperties = Record<string, string | number | boolean>;
 
+/** The last two are sent by the server itself, and Andy gets an email about them (ADR 0020). */
+export type EventName =
+  GameEvent['event'] | ErrorPageEvent['event'] | 'problem_reported' | 'server_error';
+
 /** Where counts go: PostHog in production, nowhere elsewhere (see ./events). */
 export interface EventSink {
-  capture(name: GameEvent['event'], properties: EventProperties): Promise<void>;
+  capture(name: EventName, properties: EventProperties): Promise<void>;
 }
 
 const BAD_BODY = 'Body must be a JSON game event';
@@ -25,9 +36,16 @@ export async function handleEvent(
   if (!isJsonRequest(request)) return notJson();
   const body = await readSmallJson(request, BAD_BODY);
   if (!body.ok) return body.response;
+  const accepted = json({ ok: true }, 202);
+  const errorPage = ErrorPageEventSchema.safeParse(body.value);
+  if (errorPage.success) {
+    // Counted without looking up a puzzle, since the database may be what broke.
+    const { event, ...details } = errorPage.data;
+    if (sink) defer(() => captureQuietly(sink, event, details));
+    return accepted;
+  }
   const parsed = GameEventSchema.safeParse(body.value);
   if (!parsed.success) return json({ error: BAD_BODY }, 400);
-  const accepted = json({ ok: true }, 202);
   if (!sink) return accepted;
 
   const { event, ...details } = parsed.data;
@@ -38,13 +56,6 @@ export async function handleEvent(
   const properties: EventProperties = { ...details, puzzle: lookup.puzzle.puzzleNumber };
   const category = 'round' in details ? CATEGORIES[details.round - 1]?.name : undefined;
   if (category) properties.category = category;
-  defer(async () => {
-    try {
-      await sink.capture(event, properties);
-    } catch (e) {
-      // Log only the error's class: its text could include the request.
-      console.error(`Event not counted: ${e instanceof Error ? e.name : 'unknown error'}`);
-    }
-  });
+  defer(() => captureQuietly(sink, event, properties));
   return accepted;
 }

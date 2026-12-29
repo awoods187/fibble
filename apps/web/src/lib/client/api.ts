@@ -1,6 +1,7 @@
 import {
   type AnswerResult,
   AnswerResultSchema,
+  type ErrorPageEvent,
   type GameEvent,
   type LieIndex,
   type PublicPuzzle,
@@ -71,7 +72,7 @@ export async function submitReport(report: ReportRequest): Promise<void> {
 }
 
 /** Send one anonymous count. `keepalive` lets it finish if the player leaves the page. */
-export async function submitEvent(event: GameEvent): Promise<void> {
+export async function submitEvent(event: GameEvent | ErrorPageEvent): Promise<void> {
   await fetch('/api/event', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

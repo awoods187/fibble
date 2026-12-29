@@ -103,6 +103,69 @@ FROM reports GROUP BY date, round, card, reason, statement
 ORDER BY latest DESC LIMIT 50;
 ```
 
+[Alerts](#alerts) emails you when there's a new one.
+
+## Alerts
+
+Two PostHog alerts and one uptime monitor, all on free plans ([ADR 0020](adr/0020-alerts.md)). Set
+up [Analytics](#analytics) first.
+
+### 1. New problem reports
+
+1. In PostHog, create a new **SQL** insight with this query, and save it as `Problem reports`:
+
+   ```sql
+   SELECT count() AS reports,
+     argMax(concat('Puzzle ', toString(properties.puzzle), ', round ', toString(properties.round),
+       ', card ', toString(properties.card), ': ', toString(properties.reason)), timestamp) AS latest
+   FROM events
+   WHERE event = 'problem_reported'
+     AND timestamp >= toStartOfHour(now()) - INTERVAL 1 HOUR AND timestamp < toStartOfHour(now())
+   ```
+
+2. On the insight, choose **Monitor → Alerts → New alert**:
+   - Value column `reports`, label column `latest`, **the first row**
+   - **Threshold**, **has value**, **more than** `0`
+   - **Hourly**, at minute `10`, so late events have arrived
+   - Notify yourself, and add your email address as a recipient
+
+The query covers the last full clock hour, so each report is in one email. PostHog emails after every
+check that finds something, and a longer period would repeat itself.
+
+### 2. Errors
+
+The same steps, with an insight named `Site errors` and value column `errors`:
+
+```sql
+SELECT count() AS errors,
+  argMax(concat(event, ' ', coalesce(toString(properties.route), ''), ' ',
+    coalesce(toString(properties.kind), toString(properties.cause), '')), timestamp) AS latest
+FROM events
+WHERE event IN ('server_error', 'error_page_shown')
+  AND timestamp >= toStartOfHour(now()) - INTERVAL 1 HOUR AND timestamp < toStartOfHour(now())
+```
+
+The email says which page failed and the kind of error. For the details, open the project's **Logs**
+in Vercel. If one-off errors get noisy, raise `0`.
+
+### 3. The site is down
+
+Add a monitor in a free uptime service, such as [Better Stack](https://betterstack.com/uptime) or
+[UptimeRobot](https://uptimerobot.com), with email alerts:
+
+- **URL:** `https://<your-app>.vercel.app/api/health`
+- **Alert when:** the status isn't 200
+- **Check every:** 3 to 5 minutes. More often doesn't help, because the database is asked once an
+  hour.
+
+`{"ok":true}` means the site and its database are up. A 503 means the database isn't answering.
+
+### Check that they work
+
+Report a card on the live site. `problem_reported` should show in PostHog's **Activity** view within a
+few minutes, and the email should come soon after the next full hour. The errors query can only be
+checked by eye until something breaks: run it, and expect `0`.
+
 ## Analytics
 
 Anonymous counts go to PostHog through our own `/api/event`
@@ -139,6 +202,14 @@ a wrong key, so neither the site nor its logs will show an error.
 | `day_finished`   | Round 5 is answered                 | `score`, `seconds`, `firstFinish`          |
 | `result_shared`  | Share is tapped                     | none                                       |
 | `source_opened`  | A Wikipedia article is first opened | none                                       |
+
+Three more are for [alerts](#alerts), and aren't limited to one a day:
+
+| Event              | Sent when                                        | Properties                                  |
+| ------------------ | ------------------------------------------------ | ------------------------------------------- |
+| `problem_reported` | A report has been stored                         | `puzzle`, `date`, `round`, `card`, `reason` |
+| `server_error`     | A page or API route fails, at most once a minute | `route`, `kind` (the error's class)         |
+| `error_page_shown` | A player sees our error page                     | `cause`: `server` or `browser`              |
 
 `daysSinceFirst` is only ever 1, 7 or 30, and is left out on other days. Each event is sent once per
 browser per day, so **use total counts, never unique users**: every event has

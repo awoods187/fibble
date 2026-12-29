@@ -66,3 +66,13 @@ export function trackFinished(state: GameState): void {
 export const trackShared = (date: string) => track({ event: 'result_shared', date });
 
 export const trackSourceOpened = (date: string) => track({ event: 'source_opened', date });
+
+/**
+ * The player is looking at our error page (ADR 0020). Errors that came from the server carry a
+ * digest; any other is a crash in the browser, which nothing else would tell us about.
+ */
+export function trackErrorPage(error: Error & { digest?: string }): void {
+  if (optedOut()) return;
+  const cause = error.digest ? 'server' : 'browser';
+  void submitEvent({ event: 'error_page_shown', cause }).catch(() => {});
+}

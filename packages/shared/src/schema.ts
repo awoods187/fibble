@@ -224,7 +224,17 @@ export const GameEventSchema = z.discriminatedUnion('event', [
   z.strictObject({ event: z.literal('source_opened'), date: PuzzleDateSchema }),
 ]);
 
+/**
+ * A player saw our error page (ADR 0020). It has no date, because the puzzle may be what failed.
+ * `cause` says whether our server failed or the page crashed in the browser.
+ */
+export const ErrorPageEventSchema = z.strictObject({
+  event: z.literal('error_page_shown'),
+  cause: z.enum(['server', 'browser']),
+});
+
 export type GameEvent = z.infer<typeof GameEventSchema>;
+export type ErrorPageEvent = z.infer<typeof ErrorPageEventSchema>;
 export type PuzzleDate = z.infer<typeof PuzzleDateSchema>;
 export type Source = z.infer<typeof SourceSchema>;
 export type Statement = z.infer<typeof StatementSchema>;

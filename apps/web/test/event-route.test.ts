@@ -1,31 +1,20 @@
-import type { GameEvent, Puzzle } from '@fibble/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContentSource } from '@/lib/content';
-import { type EventProperties, handleEvent } from '@/lib/event-service';
+import { type EventName, type EventProperties, handleEvent } from '@/lib/event-service';
 import { chooseEventSink, DEFAULT_POSTHOG_HOST, postHogSink } from '@/lib/events';
 import { MAX_BODY_BYTES } from '@/lib/puzzle-service';
-import { productionLikeSource } from './helpers';
+import { brokenSource, productionLikeSource, realSource } from './helpers';
 
 const NOW = new Date('2026-11-24T12:00:00Z');
 const DATE = '2026-11-24';
+const ERROR_PAGE = { event: 'error_page_shown', cause: 'server' };
 const ANSWERED = { event: 'round_answered', date: DATE, round: 2, correct: true, seconds: 14 };
 
-/** A sample day served as if it were a real one, since samples are never counted. */
-const realSource = (): ContentSource => ({
-  allowArchive: false,
-  listDates: () => productionLikeSource().listDates(),
-  previousDate: (date) => productionLikeSource().previousDate(date),
-  getPuzzle: async (date) => {
-    const puzzle = await productionLikeSource().getPuzzle(date);
-    return puzzle && ({ ...puzzle, sample: undefined } as Puzzle);
-  },
-});
-
-function setup(source = realSource()) {
-  const captured: [GameEvent['event'], EventProperties][] = [];
+function setup(source: ContentSource = realSource()) {
+  const captured: [EventName, EventProperties][] = [];
   const deferred: (() => Promise<void>)[] = [];
   const sink = {
-    capture: async (name: GameEvent['event'], p: EventProperties) => void captured.push([name, p]),
+    capture: async (name: EventName, p: EventProperties) => void captured.push([name, p]),
   };
   const post = async (
     body: unknown,
@@ -120,6 +109,26 @@ describe('POST /api/event', () => {
   it('accepts and drops events when analytics is off', async () => {
     const { post } = setup();
     expect((await post(ANSWERED, { to: undefined })).res.status).toBe(202);
+    expect((await post(ERROR_PAGE, { to: undefined })).res.status).toBe(202);
+  });
+
+  it('counts the error page even when the database is what broke', async () => {
+    const { captured, post } = setup(brokenSource());
+    const { res, sentBeforeReply } = await post(ERROR_PAGE);
+    expect([res.status, sentBeforeReply]).toEqual([202, 0]);
+    expect(captured).toEqual([['error_page_shown', { cause: 'server' }]]);
+  });
+
+  // The server sends these two itself: a browser that could would set off Andy's alerts.
+  it.each([
+    { ...ERROR_PAGE, message: 'free text' },
+    { ...ERROR_PAGE, cause: 'free text' },
+    { event: 'problem_reported', date: DATE, round: 1, card: 1, reason: 'offensive' },
+    { event: 'server_error', route: '/', kind: 'Error' },
+  ])('refuses %j with 400', async (body) => {
+    const { captured, post } = setup();
+    expect((await post(body)).res.status).toBe(400);
+    expect(captured).toEqual([]);
   });
 
   it('still answers when PostHog fails, logging only the kind of error', async () => {

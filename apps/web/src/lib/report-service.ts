@@ -1,7 +1,10 @@
 import { ReportRequestSchema, roundFingerprint } from '@fibble/shared';
 import type { NewReport } from '@fibble/db';
 import type { ContentSource } from './content';
+import type { EventSink } from './event-service';
+import { captureQuietly } from './events';
 import { getPlayablePuzzle, isJsonRequest, json, notJson, readSmallJson } from './puzzle-service';
+import { noteServerError } from './server-errors';
 
 /** Where reports go: Postgres in production, the console elsewhere (see ./reports). */
 export interface ReportSink {
@@ -13,12 +16,16 @@ const BAD_BODY = 'Body must be JSON: { "date", "round": 1-5, "card": 0-2, "reaso
 /**
  * POST /api/report. Stores the reported card with its text, and nothing about the player.
  * It never says whether a reason fits the card, since that would hint at which one is the lie.
+ * Stored reports are also counted in `events`, through `defer` once the reply has been sent, so
+ * Andy gets an email (ADR 0020).
  */
 export async function handleReport(
   source: ContentSource,
   sink: ReportSink,
+  events: EventSink | undefined,
   request: Request,
   now: Date,
+  defer: (work: () => Promise<void>) => void,
 ) {
   if (!isJsonRequest(request)) return notJson();
   const body = await readSmallJson(request, BAD_BODY);
@@ -40,7 +47,15 @@ export async function handleReport(
   } catch (e) {
     // Driver errors can echo parts of the connection string: log only the error's class.
     console.error(`Could not store a problem report (${e instanceof Error ? e.name : 'unknown'})`);
+    await noteServerError('/api/report', e);
     return json({ error: 'Reports are unavailable right now' }, 503);
+  }
+  if (events && !lookup.puzzle.sample) {
+    const { date, card, reason } = report;
+    // Cards count from 1 here, as in the hosting guide's report query.
+    const counted = { date, round: report.round, card: card + 1, reason };
+    const puzzle = lookup.puzzle.puzzleNumber;
+    defer(() => captureQuietly(events, 'problem_reported', { ...counted, puzzle }));
   }
   return json({ ok: true }, 201);
 }

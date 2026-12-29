@@ -67,6 +67,10 @@ The API is public by design: players' browsers call it. What protects it:
   other sites can't post them with a form.
 - Game events (`/api/event`, ADR 0016) carry no player ID. They're sent on to PostHog without the
   player's IP address or user agent, and the browser never contacts PostHog. They must be JSON too.
+- Counts for alerts (ADR 0020) carry less than the logs do. A report is counted without the card's
+  text, and a server error as its route and class only: never its text, the address or the headers.
+- `/api/health` says only whether the database answers. It asks at most once an hour while things
+  work, so calling it often can't use up Neon's free plan.
 - Request bodies over 1 KB get a 413 before they're parsed. Every API response is
   `Cache-Control: no-store` and `X-Robots-Tag: noindex`.
 - Security headers on every page: no framing, no MIME sniffing, strict referrers, HSTS, and

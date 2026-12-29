@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect } from 'react';
+import { trackErrorPage } from '@/lib/client/analytics';
 import { MessagePage, messageActionClass } from './MessagePage';
 
 /**
@@ -8,7 +10,8 @@ import { MessagePage, messageActionClass } from './MessagePage';
  * that also fixes a tab left open across a deploy, and the browser shows that it's trying.
  * Nothing is lost, because the game is saved in the browser after every move.
  */
-export function ErrorMessage() {
+export function ErrorMessage({ error }: { error: Error & { digest?: string } }) {
+  useEffect(() => trackErrorPage(error), [error]);
   return (
     <MessagePage
       title="Something went wrong."
