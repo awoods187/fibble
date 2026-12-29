@@ -1,0 +1,1 @@
+Fibble: three cards, two stamped TRUE and one stamped FIB. Two truths. One fib. Five rounds a day.

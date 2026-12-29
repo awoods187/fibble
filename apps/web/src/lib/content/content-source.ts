@@ -14,6 +14,8 @@ export interface ContentSource {
   getPuzzle(date: string): Promise<Puzzle | null>;
   /** All dates this source holds, sorted ascending. */
   listDates(): Promise<string[]>;
+  /** The last date before `date` that has a puzzle, or null. */
+  previousDate(date: string): Promise<string | null>;
   /** Whether dates more than 1 day old may be served (archive access). */
   readonly allowArchive: boolean;
 }

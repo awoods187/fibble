@@ -601,3 +601,23 @@ build showed that one of them didn't work: a card that had flown off the screen 
 
 WebKit upgrades even `localhost` to https when the page's policy says
 `upgrade-insecure-requests`, so nothing loaded. The WebKit tests drop that one rule and keep the rest.
+
+### Follow-up: a check of the whole app
+
+Claude compared the PRD and the todo list with the code and the live site, and reading `Game.tsx`
+turned up two faults on neither list. The game picked its day once, on load, so a page left open
+stayed on the old day after midnight. And a day with no puzzle would have reset every streak
+([ADR 0019](adr/0019-days-without-a-puzzle.md)). Shared links also had no preview card.
+
+The first idea was to move an open page on at midnight. That would pull cards away from someone
+still playing, and cost them the streak they were finishing. So the page moves on when the player
+comes back to it, and otherwise offers the new day.
+
+One script with a simulated clock, run against this change and against `main`, passed 10 of 10
+checks here and 1 of 10 there. A separate review then found nine faults, and a second script
+reproduced all of them. The first script had only followed the expected paths. Most of the faults had
+one cause: the page decided what to do, asked the server, and acted on the old decision, even if the
+player had started a game or left by then. It now decides after the reply. The rule for which games
+to keep got simpler too: any game from yesterday whose results haven't been seen.
+
+The checks are now Playwright tests (`apps/web/e2e/days.spec.ts`).

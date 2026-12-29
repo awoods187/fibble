@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyResult,
   chooseLie,
+  dayChange,
   displayedStreak,
   emptyStats,
   formatCountdown,
@@ -151,6 +152,30 @@ describe('streaks and stats', () => {
     expect(s).toMatchObject({ currentStreak: 1, maxStreak: 2 });
   });
 
+  it('does not count days without a puzzle as missed (ADR 0019)', () => {
+    const s = recordCompletion(emptyStats(), '2027-01-02', 3);
+    // No puzzles from January 3 to 5.
+    expect(recordCompletion(s, '2027-01-06', 3, '2027-01-02').currentStreak).toBe(2);
+    // There was one on the 5th, and the player missed it.
+    expect(recordCompletion(s, '2027-01-06', 3, '2027-01-05').currentStreak).toBe(1);
+    expect(recordCompletion(s, '2027-01-06', 3).currentStreak).toBe(1);
+  });
+
+  it("leaves the streak alone when an older day is finished after today's", () => {
+    let s = recordCompletion(emptyStats(), '2026-11-25', 5);
+    s = recordCompletion(s, '2026-11-27', 5);
+    s = recordCompletion(s, '2026-11-28', 5);
+    const late = recordCompletion(s, '2026-11-26', 2);
+    expect(late).toMatchObject({ played: 4, currentStreak: 2, lastCompletedDate: '2026-11-28' });
+    expect(late.histogram).toEqual([0, 0, 1, 0, 0, 3]);
+  });
+
+  it('still shows the streak when the last finished day is ahead of the local date', () => {
+    // The server's UTC day was played early, or the player flew west.
+    const s = recordCompletion(emptyStats(), '2026-11-26', 2);
+    expect(displayedStreak(s, '2026-11-25')).toBe(1);
+  });
+
   it('shows a broken streak as 0 before the next day is played', () => {
     const s = recordCompletion(emptyStats(), '2026-11-25', 2);
     expect(displayedStreak(s, '2026-11-25')).toBe(1);
@@ -161,6 +186,63 @@ describe('streaks and stats', () => {
   it('counts back across month and year ends', () => {
     expect(previousDate('2026-12-01')).toBe('2026-11-30');
     expect(previousDate('2027-01-01')).toBe('2026-12-31');
+  });
+});
+
+describe('dayChange: a page left open past midnight', () => {
+  const welcome = newGame('2026-11-25', 1);
+  const shown = startRound(welcome, 0, 1000);
+  const answered: GameState = {
+    ...shown,
+    current: 4,
+    rounds: shown.rounds.map((r, n) => ({ ...r, choice: 0, result: result(n + 1, 0, 0) })),
+  };
+  const results = nextRound(answered);
+  const back = { returning: true, available: true };
+  const looking = { returning: false, available: true };
+
+  it('does nothing on the same day, or if the local date went back', () => {
+    for (const how of [back, looking]) {
+      expect(dayChange(results, '2026-11-25', how)).toBe('stay');
+      expect(dayChange(results, '2026-11-24', how)).toBe('stay');
+    }
+  });
+
+  it('only offers the new day to someone looking at the page', () => {
+    for (const game of [welcome, shown, answered, results]) {
+      expect(dayChange(game, '2026-11-26', looking)).toBe('offer');
+    }
+  });
+
+  it('moves a returning player on, unless they can still finish yesterday', () => {
+    expect(dayChange(results, '2026-11-26', back)).toBe('reload');
+    expect(dayChange(welcome, '2026-11-26', back)).toBe('reload');
+    expect(dayChange(shown, '2026-11-26', back)).toBe('offer');
+    // Two days on, the server no longer checks its answers.
+    expect(dayChange(shown, '2026-11-27', back)).toBe('reload');
+  });
+
+  it('keeps a game where cards were only skipped, even back to the first one', () => {
+    let s = ok(skipCard(shown, 0, 0));
+    expect(dayChange(s, '2026-11-26', back)).toBe('offer');
+    s = ok(skipCard(ok(skipCard(s, 0, 1)), 0, 2));
+    expect(s.rounds[0]?.order).toEqual([0, 1, 2]);
+    expect(dayChange(s, '2026-11-26', back)).toBe('offer');
+  });
+
+  it('keeps the last reveal until the results have been seen', () => {
+    expect(isFinished(answered)).toBe(true);
+    expect(dayChange(answered, '2026-11-26', back)).toBe('offer');
+  });
+
+  it("keeps yesterday's game or results when today has no puzzle", () => {
+    for (const returning of [true, false]) {
+      for (const game of [shown, results]) {
+        expect(dayChange(game, '2026-11-26', { returning, available: false })).toBe('stay');
+      }
+    }
+    expect(dayChange(shown, '2026-11-27', { returning: true, available: false })).toBe('reload');
+    expect(dayChange(shown, '2026-11-27', { returning: false, available: false })).toBe('stay');
   });
 });
 

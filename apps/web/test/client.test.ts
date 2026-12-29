@@ -1,6 +1,6 @@
 import { emptyStats, newGame, recordCompletion } from '@fibble/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPuzzle, submitAnswer } from '@/lib/client/api';
+import { fetchPuzzle, hasPuzzle, submitAnswer } from '@/lib/client/api';
 import {
   isFirstVisit,
   loadGame,
@@ -71,6 +71,19 @@ describe('client api', () => {
       vi.fn(async () => new Response('{}', { status: 404 })),
     );
     expect(await fetchPuzzle('2026-11-25')).toEqual({ ok: false, status: 404 });
+  });
+
+  it('tells from the status alone whether a day has a puzzle', async () => {
+    const reply = (r: () => Promise<Response>) => vi.stubGlobal('fetch', vi.fn(r));
+    // A page open since before an update must not trip over a field it doesn't know.
+    reply(async () => Response.json({ aNewerFormat: true }));
+    expect(await hasPuzzle('2026-11-25')).toBe(true);
+    reply(async () => new Response('{}', { status: 404 }));
+    expect(await hasPuzzle('2026-11-25')).toBe(false);
+    reply(async () => new Response('{}', { status: 500 }));
+    expect(await hasPuzzle('2026-11-25')).toBeUndefined();
+    reply(async () => Promise.reject(new TypeError('Failed to fetch')));
+    expect(await hasPuzzle('2026-11-25')).toBeUndefined();
   });
 
   it('rejects a puzzle reply that carries answers (strict schema)', async () => {

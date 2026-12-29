@@ -14,6 +14,7 @@ const ANSWERED = { event: 'round_answered', date: DATE, round: 2, correct: true,
 const realSource = (): ContentSource => ({
   allowArchive: false,
   listDates: () => productionLikeSource().listDates(),
+  previousDate: (date) => productionLikeSource().previousDate(date),
   getPuzzle: async (date) => {
     const puzzle = await productionLikeSource().getPuzzle(date);
     return puzzle && ({ ...puzzle, sample: undefined } as Puzzle);
