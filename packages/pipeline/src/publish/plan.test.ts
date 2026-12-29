@@ -1,7 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { canonical, canPublish, planPublish, puzzleTexts, utcDay } from './plan';
+import {
+  canonical,
+  canPublish,
+  liveDays,
+  liveDifferences,
+  parseDay,
+  planPublish,
+  publishProblems,
+  puzzleTexts,
+  utcDay,
+} from './plan';
 
 const EXAMPLE = resolve(import.meta.dirname, '../../../../content-example');
 const load = async (date: string) =>
@@ -128,7 +138,107 @@ describe('planPublish', () => {
   });
 });
 
+describe('live days that differ from the bank', () => {
+  // When GitHub usually starts the nightly job.
+  const NIGHT = new Date('2026-11-25T05:30:00Z');
+  const swapped = (p: Record<string, unknown>) => {
+    (p.rounds as { lieNote: string }[])[1]!.lieNote = 'The round a kill switch put in.';
+  };
+  const days = async (dates: string[], edit?: typeof swapped) =>
+    new Map<string, unknown>(
+      await Promise.all(dates.map(async (d) => [d, await bankDay(d, edit)] as const)),
+    );
+  const ALL = ['2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26'];
+
+  it('counts a day as live for as long as players can answer it', () => {
+    expect(liveDays(NIGHT)).toEqual(['2026-11-23', '2026-11-24', '2026-11-25']);
+    // Tomorrow starts at 10:00 UTC, and the oldest day closes at 12:00.
+    expect(liveDays(new Date('2026-11-25T10:00:00Z'))).toEqual([
+      '2026-11-23',
+      '2026-11-24',
+      '2026-11-25',
+      '2026-11-26',
+    ]);
+    expect(liveDays(new Date('2026-11-25T12:00:00Z'))).toEqual([
+      '2026-11-24',
+      '2026-11-25',
+      '2026-11-26',
+    ]);
+  });
+
+  it('finds every live day that differs, including earlier ones, and no others', async () => {
+    const bank = await days(ALL);
+    expect(liveDifferences({ bank, stored: await days(ALL, swapped), now: NIGHT })).toEqual([
+      '2026-11-23',
+      '2026-11-24',
+      '2026-11-25',
+    ]);
+    const reordered = new Map([...bank].map(([d, p]) => [d, JSON.parse(canonical(p))]));
+    expect(liveDifferences({ bank, stored: reordered, now: NIGHT })).toEqual([]);
+  });
+
+  it('ignores a day that is only in the bank or only in the database', async () => {
+    const day = await days(['2026-11-24']);
+    expect(liveDifferences({ bank: day, stored: new Map(), now: NIGHT })).toEqual([]);
+    expect(liveDifferences({ bank: new Map(), stored: day, now: NIGHT })).toEqual([]);
+  });
+
+  it('counts a bank file that no longer passes the schema as different', async () => {
+    const bank = new Map<string, unknown>([['2026-11-24', { rounds: [] }]]);
+    expect(liveDifferences({ bank, stored: await days(['2026-11-24']), now: NIGHT })).toEqual([
+      '2026-11-24',
+    ]);
+  });
+
+  it("reports yesterday's unmerged swap, and still publishes the days to come", async () => {
+    const bank = await days(['2026-11-24', '2026-11-25', '2026-11-26']);
+    const stored = new Map([
+      ...(await days(['2026-11-24'], swapped)),
+      ...(await days(['2026-11-25'])),
+    ]);
+    const input = { bank, stored, now: NIGHT, days: 2 };
+    const p = planPublish(input);
+    expect(canPublish(p)).toBe(true);
+    expect(actions(p)).toEqual([
+      ['2026-11-25', 'unchanged'],
+      ['2026-11-26', 'insert'],
+    ]);
+    const problems = publishProblems(p, input);
+    expect(problems).toEqual([
+      expect.stringMatching(/^Live but different in the bank: 2026-11-24\./),
+    ]);
+    // Job logs carry dates, never puzzle text.
+    expect(problems.join()).not.toContain('The round a kill switch put in');
+  });
+
+  it('reports a missing puzzle only for today, and nothing on a normal night', async () => {
+    const check = async (dates: string[]) => {
+      const bank = await days(dates);
+      const input = { bank, stored: new Map<string, unknown>(), now: NIGHT, days: 2 };
+      return publishProblems(planPublish(input), input);
+    };
+    expect(await check(['2026-11-26'])).toEqual([
+      expect.stringMatching(/^Today \(2026-11-25\) has no puzzle/),
+    ]);
+    expect(await check(['2026-11-25'])).toEqual([]);
+  });
+});
+
 describe('helpers', () => {
+  it('treats a broken bank file as an invalid day when it is due, and as different once live', async () => {
+    expect(parseDay('{"date": "2026-11-26"}')).toEqual({ date: '2026-11-26' });
+    const bank = new Map([
+      ['2026-11-24', parseDay('{"half": ')],
+      ['2026-11-26', parseDay('')],
+    ]);
+    expect(plan(bank)[1]).toMatchObject({
+      action: 'invalid',
+      reason: expect.stringMatching(/schema/),
+    });
+    const stored = new Map([['2026-11-24', await bankDay('2026-11-24')]]);
+    expect(liveDifferences({ bank, stored, now: NOW })).toEqual(['2026-11-24']);
+  });
+
   it('counts UTC days, across a month end', () => {
     expect(utcDay(new Date('2026-11-30T23:30:00Z'), 1)).toBe('2026-12-01');
   });

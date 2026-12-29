@@ -91,6 +91,11 @@ op read "op://Private/fibble-neon-publisher/connection string" \
   - Every day must pass the schema and the banned-topic filter, and must not be a sample.
   - One invalid day stops the whole run before any write.
   - A day that's already live is never changed; use the kill switch (below).
+- **When it fails,** GitHub sends an email. Apart from errors and invalid days, it fails after
+  publishing the other days if:
+  - today has no puzzle
+  - a day players can still answer differs from the bank, usually because a kill switch swap's
+    changes haven't been merged. A day stays answerable until 12:00 UTC two days later.
 
 ## Problem reports
 
