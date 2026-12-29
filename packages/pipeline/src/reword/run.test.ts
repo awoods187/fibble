@@ -9,7 +9,7 @@ import {
 } from '../llm';
 import { parsePrompt } from '../prompts';
 import type { Candidate, StageContext } from '../types';
-import { rewordCandidates } from './run';
+import { isFinalRejection, remainingCandidates, rewordCandidates } from './run';
 import { RejectionSchema, type RewordDraft, RewordedTruthSchema } from './schemas';
 
 const CTX: StageContext = {
@@ -243,5 +243,43 @@ describe('rewordCandidates', () => {
       budget: new Budget(10),
     });
     expect(fake.requests[0]?.user).toMatch(/\|Sports & Games$/);
+  });
+});
+
+describe('saving and resuming', () => {
+  const apiError: Reply = {
+    ok: false,
+    reason: 'api-error',
+    detail: 'terminated',
+    usage: usage('claude-haiku-5-5', 0),
+  };
+
+  it('hands over each result as it arrives, so a crash keeps the earlier ones', async () => {
+    const saved: string[] = [];
+    // The queue runs out on c3's draft, which throws like an expired login does.
+    const { llm } = fakeLlm([draftReply(), entailReply(true), draftReply({ surprise: 2 })]);
+    await expect(
+      rewordCandidates([candidate('c1'), candidate('c2'), candidate('c3')], CTX, {
+        llm,
+        prompts: PROMPTS,
+        budget: new Budget(10),
+        onAccepted: (t) => saved.push(`accepted ${t.candidateId}`),
+        onRejected: (r) => saved.push(`rejected ${r.candidateId}`),
+      }),
+    ).rejects.toThrow('unexpected LLM call');
+    expect(saved).toEqual(['accepted c1', 'rejected c2']);
+  });
+
+  it('leaves only candidates with no final result, retrying calls that never completed', async () => {
+    const all = ['c1', 'c2', 'c3', 'c4'].map((id) => candidate(id));
+    const { accepted, rejected } = await run(all.slice(0, 3), [
+      draftReply(),
+      entailReply(true),
+      draftReply({ surprise: 2 }),
+      apiError,
+    ]);
+    expect(rejected.map(isFinalRejection)).toEqual([true, false]);
+    expect(remainingCandidates(all, accepted, rejected).map((c) => c.id)).toEqual(['c3', 'c4']);
+    expect(remainingCandidates(all, [], [])).toEqual(all);
   });
 });

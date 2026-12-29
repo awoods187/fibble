@@ -9,14 +9,18 @@
  *   --limit      read at most this many candidates (default: all)
  *   --budget     stop starting new candidates once estimated spend reaches this, in USD (default 1)
  *   --prompts    prompt folder (default: prompts/example-v1); the private repo passes its own
+ *   --resume     continue an interrupted run: keep what --out already holds, do only the rest
  *   --dry-run    print the first prompts and a cost ceiling; make no API calls
+ *
+ * Each result is saved as it arrives. Without --resume, a run stops before spending
+ * anything if --out already holds results.
  *
  * Calls Claude with the `ant auth login` credentials (never an API key) and spends
  * real money: Haiku drafts every candidate, Opus checks the ones that pass. Output
  * is unreleased puzzle material, so run it from fibble-content (its out/ is ignored).
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { AnthropicLlmClient, Budget } from '../src/llm';
@@ -26,8 +30,12 @@ import {
   CATEGORY_LIST,
   DRAFT_MAX_TOKENS,
   ENTAILMENT_MAX_TOKENS,
+  isFinalRejection,
+  remainingCandidates,
   rewordCandidates,
 } from '../src/reword/run';
+import { RejectionSchema, RewordedTruthSchema } from '../src/reword/schemas';
+import { overwriteProblem, readRows, resumeProblem, startRows, stopOn } from '../src/run-file';
 import { CandidateSchema } from '../src/schemas';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -39,6 +47,7 @@ const { values } = parseArgs({
     limit: { type: 'string' },
     budget: { type: 'string', default: '1' },
     prompts: { type: 'string' },
+    resume: { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
   },
 });
@@ -49,6 +58,7 @@ const Args = z.object({
   limit: z.coerce.number().int().positive().optional(),
   budget: z.coerce.number().positive().max(50),
   prompts: z.string().optional(),
+  resume: z.boolean(),
   'dry-run': z.boolean(),
 });
 const parsed = Args.safeParse(values);
@@ -108,18 +118,36 @@ if (args['dry-run']) {
   process.exit(0);
 }
 
-const budget = new Budget(args.budget);
-const { accepted, rejected, stats } = await rewordCandidates(
-  candidates,
-  { promptVersion: prompts.reword.version, dryRun: false, now: new Date() },
-  { llm: new AnthropicLlmClient(), prompts, budget },
-);
+stopOn(overwriteProblem([outFile, rejectedFile], args.resume));
+const keptTruths = args.resume ? readRows(outFile, RewordedTruthSchema) : [];
+const savedRejections = args.resume ? readRows(rejectedFile, RejectionSchema) : [];
+const keptRejections = savedRejections.filter(isFinalRejection);
+if (args.resume) {
+  // Every id in the file, not just the first --limit.
+  const inputIds = new Set(
+    lines.map((l) => z.looseObject({ id: z.string() }).parse(JSON.parse(l)).id),
+  );
+  const from = (rows: { candidateId: string; trace: { promptVersion: string } }[]) =>
+    rows.map((r) => ({ inputIds: [r.candidateId], promptVersion: r.trace.promptVersion }));
+  stopOn(resumeProblem(outFile, from(keptTruths), inputIds, prompts.reword.version));
+  stopOn(resumeProblem(rejectedFile, from(savedRejections), inputIds, prompts.reword.version));
+  console.log(
+    `Resuming: ${keptTruths.length} accepted and ${keptRejections.length} rejected already; the counts below are for the rest`,
+  );
+}
 
-const jsonl = (rows: unknown[]) =>
-  rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '');
-await mkdir(dirname(outFile), { recursive: true });
-await writeFile(outFile, jsonl(accepted));
-await writeFile(rejectedFile, jsonl(rejected));
+const budget = new Budget(args.budget);
+const { stats } = await rewordCandidates(
+  remainingCandidates(candidates, keptTruths, keptRejections),
+  { promptVersion: prompts.reword.version, dryRun: false, now: new Date() },
+  {
+    llm: new AnthropicLlmClient(),
+    prompts,
+    budget,
+    onAccepted: startRows(outFile, keptTruths),
+    onRejected: startRows(rejectedFile, keptRejections),
+  },
+);
 
 console.log(`✓ ${stats.accepted} accepted of ${stats.candidates} → ${outFile}`);
 console.log(`  rejected → ${rejectedFile}`);

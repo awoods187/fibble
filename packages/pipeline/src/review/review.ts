@@ -75,6 +75,8 @@ export interface ApplyResult {
 /**
  * Turn the page's decisions into approved rounds and a review-log entry. A decision must
  * name a round from this set, and an approval must name one of that round's lies.
+ * Decisions made before `assemble --resume` added rounds still count: every round they name
+ * must be here, and the results keep the id of the set that was reviewed.
  */
 export function applyDecisions(
   rounds: CandidateRound[],
@@ -83,11 +85,13 @@ export function applyDecisions(
   reviewedBy: string,
 ): ApplyResult {
   const items = buildReviewItems(rounds, lies);
-  const setId = reviewSetIdFor(items.map((i) => i.roundId));
-  if (decisions.setId !== setId) {
-    throw new Error(`These decisions are for review set ${decisions.setId}, not ${setId}`);
-  }
+  const fullSetId = reviewSetIdFor(items.map((i) => i.roundId));
+  const setId = decisions.setId;
   const byId = new Map(rounds.map((r) => [roundIdFor(r.truthIds), r]));
+  const known = decisions.decisions.filter((d) => byId.has(d.roundId)).length;
+  if (setId !== fullSetId && known === 0) {
+    throw new Error(`These decisions are for review set ${setId}, not ${fullSetId}`);
+  }
   const itemById = new Map(items.map((i) => [i.roundId, i]));
   const approved: ApprovedRound[] = [];
   const logDecisions: ReviewLog['decisions'] = [];
@@ -144,4 +148,14 @@ export function applyDecisions(
     decisions: logDecisions,
   });
   return { approved, log };
+}
+
+/** Leave out rounds that are already approved, so reviewing one twice can't add it twice. */
+export function newApprovals(
+  approved: ApprovedRound[],
+  earlier: ApprovedRound[],
+): { approved: ApprovedRound[]; repeated: number } {
+  const have = new Set(earlier.map((a) => a.roundId));
+  const fresh = approved.filter((a) => !have.has(a.roundId));
+  return { approved: fresh, repeated: approved.length - fresh.length };
 }

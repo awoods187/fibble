@@ -10,7 +10,7 @@ import {
 import { parsePrompt } from '../prompts';
 import { RewordedTruthSchema } from '../reword/schemas';
 import type { RewordedTruth, StageContext } from '../types';
-import { atLeast, maxGreat, rankTruths } from './run';
+import { atLeast, maxGreat, rankTruths, savedRankings } from './run';
 
 const CTX: StageContext = {
   promptVersion: 'none',
@@ -123,6 +123,45 @@ describe('rankTruths', () => {
       batchSize: 5,
     });
     expect(capped.stats).toMatchObject({ ranked: 5, unranked: 7 });
+  });
+});
+
+describe('saving and resuming', () => {
+  const fine = { tier: 'fine' as const, reason: 'because', promptVersion: 'test-v1' };
+
+  it('hands over every truth after each batch, then ranks only the rest', async () => {
+    const saves: RewordedTruth[][] = [];
+    const first = await rankTruths(TRUTHS, CTX, {
+      llm: fakeLlm(() => 'fine').llm,
+      prompt: PROMPT,
+      budget: new Budget(0.06), // two batches
+      batchSize: 5,
+      onBatch: (t) => saves.push(t),
+    });
+    expect(saves.map((t) => t.filter((x) => x.fun).length)).toEqual([5, 10]);
+    expect(saves.at(-1)).toEqual(first.truths);
+    expect(saves[0]).toHaveLength(12);
+
+    const { llm, requests } = fakeLlm(() => 'great');
+    const { truths, stats } = await rankTruths(TRUTHS, CTX, {
+      llm,
+      prompt: PROMPT,
+      budget: new Budget(5),
+      batchSize: 5,
+      done: savedRankings(TRUTHS, saves.at(-1) ?? []),
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.user.split('\n')).toHaveLength(2);
+    expect(stats).toMatchObject({ truths: 12, ranked: 12, unranked: 0 });
+    expect(truths.filter((t) => t.fun?.tier === 'fine')).toHaveLength(11);
+  });
+
+  it('ignores rankings the truths came in with, and truths from another file', () => {
+    const old = { ...truth(1), fun: { ...fine, reason: 'from an earlier batch' } };
+    const input = [old, truth(2), truth(3)];
+    const saved = [old, { ...truth(2), fun: fine }, truth(3)];
+    expect([...savedRankings(input, saved)]).toEqual([['t2', fine]]);
+    expect(savedRankings(input, [{ ...truth(9), fun: fine }]).size).toBe(0);
   });
 });
 

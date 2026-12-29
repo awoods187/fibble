@@ -5,7 +5,14 @@ import { describe, expect, it } from 'vitest';
 import type { CandidateRound } from '../assemble/schemas';
 import type { LieCandidate } from '../generate/schemas';
 import { buildReviewPage } from './page';
-import { applyDecisions, buildReviewItems, reviewSetIdFor, roundIdFor, withLie } from './review';
+import {
+  applyDecisions,
+  buildReviewItems,
+  reviewSetIdFor,
+  roundIdFor,
+  withLie,
+  newApprovals,
+} from './review';
 import { ApprovedRoundSchema, type ReviewDecisions } from './schemas';
 
 // The public sample day: real-format rounds, one per category, no private content.
@@ -156,6 +163,41 @@ describe('applyDecisions', () => {
         'Andy',
       ),
     ).toThrow(/no lie/);
+  });
+
+  it('accepts decisions made before more rounds were added, under the set that was reviewed', () => {
+    const added = { ...CANDIDATE, truthIds: ['t3', 't4'] as [string, string] };
+    const { approved, log } = applyDecisions(
+      [CANDIDATE, added],
+      LIES,
+      decide([{ roundId: roundIdFor(['t1', 't2']), decision: 'approved', lieId: 'lie-main' }]),
+      'Andy',
+    );
+    expect(approved.map((a) => a.reviewSetId)).toEqual([setId]);
+    expect(log).toMatchObject({ reviewSetId: setId, counts: { approved: 1, undecided: 1 } });
+    // One known round isn't enough if another is unknown.
+    expect(() =>
+      applyDecisions(
+        [CANDIDATE, added],
+        LIES,
+        decide([
+          { roundId: roundIdFor(['t1', 't2']), decision: 'approved', lieId: 'lie-main' },
+          { roundId: 'round-nope', decision: 'approved', lieId: 'x' },
+        ]),
+        'Andy',
+      ),
+    ).toThrow(/Unknown round/);
+  });
+
+  it('newApprovals leaves out rounds that are already approved', () => {
+    const { approved } = applyDecisions(
+      [CANDIDATE],
+      LIES,
+      decide([{ roundId: roundIdFor(['t1', 't2']), decision: 'approved', lieId: 'lie-main' }]),
+      'Andy',
+    );
+    expect(newApprovals(approved, [])).toEqual({ approved, repeated: 0 });
+    expect(newApprovals(approved, approved)).toEqual({ approved: [], repeated: 1 });
   });
 
   it('withLie validates the result as a round', () => {

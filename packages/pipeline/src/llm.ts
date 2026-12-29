@@ -60,6 +60,18 @@ export function toCallUsage(model: ModelId, u: RawUsage): CallUsage {
   return { model, ...usage, usd: estimateCostUsd(model, usage) };
 }
 
+/** One call's usage plus what its failed attempts had already used. */
+export function addUsage(a: CallUsage, b: CallUsage): CallUsage {
+  return {
+    model: a.model,
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    usd: a.usd + b.usd,
+  };
+}
+
 /**
  * Errors worth skipping past: timeouts, dropped connections, rate limits and server errors.
  * Anything else (bad request, auth, permission) is a bug or a setup problem, so it stops the run.
@@ -78,18 +90,27 @@ export function isTransient(err: unknown): boolean {
   return false;
 }
 
-/**
- * Real client. `new Anthropic()` resolves credentials itself: the `ant auth login`
- * profile locally, workload identity federation in CI. Never pass an API key here.
- */
+/** The SDK's own error, not the API's or the network's: it couldn't parse the reply. */
+const isParseFailure = (err: unknown): boolean =>
+  err instanceof Anthropic.AnthropicError && !(err instanceof Anthropic.APIError);
+
 /** Attempts per call when it fails transiently, and the first backoff (doubled each time). */
 export const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 5_000;
 
+/**
+ * Real client. `new Anthropic()` resolves credentials itself: the `ant auth login`
+ * profile locally, workload identity federation in CI. Never pass an API key here.
+ *
+ * A failed attempt is logged, and the tokens the API had reported for it are added to the
+ * call's usage, so the budget counts them. That's a minimum: when a stream drops, the API
+ * hasn't yet said how much it wrote.
+ */
 export class AnthropicLlmClient implements LlmClient {
   constructor(
     private readonly client: Anthropic = new Anthropic(),
     private readonly retryDelayMs = RETRY_DELAY_MS,
+    private readonly warn: (message: string) => void = console.warn,
   ) {}
 
   async structured<T extends z.ZodType>(
@@ -104,47 +125,60 @@ export class AnthropicLlmClient implements LlmClient {
     // Streamed, so a long Opus answer can't hit the SDK's connection timeout; finalMessage()
     // returns the parsed structured output. A transient failure is retried with backoff; if it
     // keeps failing it's reported as api-error, so one bad call drops one item, not the run.
-    const send = async () =>
+    const open = () =>
       FALLBACK_MODELS.has(req.model)
-        ? await this.client.beta.messages
-            .stream({
-              model: req.model,
-              max_tokens: req.maxTokens,
-              system,
-              messages,
-              output_config: { effort: req.effort, format: betaZodOutputFormat(req.schema) },
-              betas: [FALLBACK_BETA],
-              fallbacks: 'default',
-            })
-            .finalMessage()
-        : await this.client.messages
-            .stream({
-              model: req.model,
-              max_tokens: req.maxTokens,
-              system,
-              messages,
-              output_config: { effort: req.effort, format: zodOutputFormat(req.schema) },
-            })
-            .finalMessage();
-    let response: Awaited<ReturnType<typeof send>> | undefined;
+        ? this.client.beta.messages.stream({
+            model: req.model,
+            max_tokens: req.maxTokens,
+            system,
+            messages,
+            output_config: { effort: req.effort, format: betaZodOutputFormat(req.schema) },
+            betas: [FALLBACK_BETA],
+            fallbacks: 'default',
+          })
+        : this.client.messages.stream({
+            model: req.model,
+            max_tokens: req.maxTokens,
+            system,
+            messages,
+            output_config: { effort: req.effort, format: zodOutputFormat(req.schema) },
+          });
+    type Stream = ReturnType<typeof open>;
+    let failed = toCallUsage(req.model, { input_tokens: 0, output_tokens: 0 });
+    type Message = Awaited<ReturnType<Stream['finalMessage']>>;
+    let response:
+      | (Pick<Message, 'stop_reason' | 'stop_details' | 'usage'> & { parsed_output: unknown })
+      | undefined;
     for (let attempt = 1; !response; attempt++) {
+      let stream: Stream | undefined;
       try {
-        response = await send();
+        stream = open();
+        response = await stream.finalMessage();
       } catch (err) {
-        if (!isTransient(err)) throw err;
+        if (!isTransient(err)) {
+          // The SDK throws when a finished reply doesn't parse: cut off at max_tokens, refused
+          // part-way, or the wrong shape. That's one bad answer, not a reason to stop the run.
+          const finished = stream?.currentMessage;
+          if (!isParseFailure(err) || !finished?.stop_reason) throw err;
+          response = { ...finished, parsed_output: null };
+          continue; // which ends the loop
+        }
+        const detail = err instanceof Error ? err.message : 'unknown';
+        // Set once the response has started; undefined if the call failed before that.
+        const partial = stream?.currentMessage?.usage;
+        const lost = toCallUsage(req.model, partial ?? { input_tokens: 0, output_tokens: 0 });
+        failed = addUsage(failed, lost);
+        this.warn(
+          `  Claude call failed (${req.model}, attempt ${attempt} of ${MAX_ATTEMPTS}): ${detail}; counted at least $${lost.usd.toFixed(4)}`,
+        );
         if (attempt >= MAX_ATTEMPTS) {
-          return {
-            ok: false,
-            reason: 'api-error',
-            detail: err instanceof Error ? err.message : 'unknown',
-            usage: toCallUsage(req.model, { input_tokens: 0, output_tokens: 0 }),
-          };
+          return { ok: false, reason: 'api-error', detail, usage: failed };
         }
         await new Promise((r) => setTimeout(r, this.retryDelayMs * 2 ** (attempt - 1)));
       }
     }
 
-    const usage = toCallUsage(req.model, response.usage);
+    const usage = addUsage(toCallUsage(req.model, response.usage), failed);
     if (response.stop_reason === 'refusal') {
       const details = response.stop_details;
       return {

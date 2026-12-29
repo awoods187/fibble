@@ -8,18 +8,24 @@
  * 10 times. The lie it finds least often (and at most 70% of the time) makes the round.
  * Writes rounds JSONL in the shared puzzle format, plus <out>.unassembled.jsonl.
  * PAID: about $0.003 per lie scored.
+ *
+ * Each round is saved as it's assembled. If a run stops early or runs out of budget, run it
+ * again with --resume to do only the rest. Without --resume, a run stops before spending
+ * anything if an output file already holds results.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { assembleRounds } from '../src/assemble/run';
+import { assembleRounds, settledPairs } from '../src/assemble/run';
+import { CandidateRoundSchema, UnassembledSchema } from '../src/assemble/schemas';
 import { GenerationRecordSchema } from '../src/generate/schemas';
 import { describeTells } from '../src/generate/tells';
 import { AnthropicLlmClient, Budget } from '../src/llm';
 import { STYLE_SPOTTER } from '../src/models';
 import { EXAMPLE_PROMPTS_DIR, loadPrompt } from '../src/prompts';
 import { RewordedTruthSchema } from '../src/reword/schemas';
+import { overwriteProblem, readRows, resumeProblem, startRows, stopOn } from '../src/run-file';
 import { VerifiedLieSchema } from '../src/verify/schemas';
 
 const base = process.env.INIT_CWD ?? process.cwd();
@@ -33,6 +39,7 @@ const { values } = parseArgs({
     samples: { type: 'string', default: String(STYLE_SPOTTER.samples) },
     prompts: { type: 'string' },
     seed: { type: 'string' },
+    resume: { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
   },
 });
@@ -45,6 +52,7 @@ const Args = z.object({
   samples: z.coerce.number().int().min(1).max(30),
   prompts: z.string().optional(),
   seed: z.string().optional(),
+  resume: z.boolean(),
   'dry-run': z.boolean(),
 });
 const parsed = Args.safeParse(values);
@@ -81,21 +89,59 @@ if (args['dry-run']) {
   process.exit(0);
 }
 
+const outFile = resolve(base, args.out);
+const unassembledFile = `${outFile.replace(/\.jsonl$/, '')}.unassembled.jsonl`;
+stopOn(overwriteProblem([outFile, unassembledFile], args.resume));
+const saved = {
+  rounds: args.resume ? readRows(outFile, CandidateRoundSchema) : [],
+  unassembled: args.resume ? readRows(unassembledFile, UnassembledSchema) : [],
+};
+const pair = (r: { truthIds: [string, string] }) => r.truthIds.join('|');
+const inputPairs = new Set(records.map(pair));
+stopOn(
+  resumeProblem(
+    outFile,
+    saved.rounds.map((r) => ({ inputIds: [pair(r)], promptVersion: r.trace.promptVersion })),
+    inputPairs,
+    prompt.version,
+  ),
+);
+stopOn(
+  resumeProblem(
+    unassembledFile,
+    saved.unassembled.map((u) => ({ inputIds: [pair(u)] })),
+    inputPairs,
+    prompt.version,
+  ),
+);
+const done = settledPairs(records, verified, saved, args.samples);
+if (args.resume) {
+  const dropped = saved.rounds.length - done.rounds.length;
+  if (dropped) console.log(`Redoing ${dropped} round(s) whose lie has since failed verification`);
+  console.log(
+    `Resuming: ${done.rounds.length} round(s) already assembled, ${done.unassembled.length} pair(s) ruled out`,
+  );
+}
+
 const budget = new Budget(args.budget);
-const { rounds, unassembled, spentUsd } = await assembleRounds(
+const result = await assembleRounds(
   truths,
   records,
   verified,
   { promptVersion: prompt.version, dryRun: false, now: new Date() },
-  { llm: new AnthropicLlmClient(), prompt, budget, samples: args.samples, seed: args.seed },
+  {
+    llm: new AnthropicLlmClient(),
+    prompt,
+    budget,
+    samples: args.samples,
+    seed: args.seed,
+    done,
+    onRound: startRows(outFile, done.rounds),
+    onUnassembled: startRows(unassembledFile, done.unassembled),
+  },
 );
-const outFile = resolve(base, args.out);
-const stem = outFile.replace(/\.jsonl$/, '');
-const lines = (rows: unknown[]) =>
-  rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '');
-await mkdir(dirname(outFile), { recursive: true });
-await writeFile(outFile, lines(rounds));
-await writeFile(`${stem}.unassembled.jsonl`, lines(unassembled));
+const rounds = [...done.rounds, ...result.rounds];
+const unassembled = [...done.unassembled, ...result.unassembled];
 
 const pct = (x: number) => `${Math.round(100 * x)}%`;
 console.log(
@@ -109,6 +155,10 @@ for (const r of rounds) {
 }
 for (const u of unassembled)
   console.log(`  not assembled (${u.truthIds.join(' + ')}): ${u.reason}`);
+const unfinished = unassembled.filter((u) => u.reason.startsWith('Budget reached')).length;
+if (unfinished) {
+  console.log(`  budget reached with ${unfinished} pair(s) unfinished: run again with --resume`);
+}
 const all = rounds.flatMap((r) => [
   r.spotterDetectionRate,
   ...r.alternates.map((a) => a.spotterDetectionRate),
@@ -120,4 +170,4 @@ if (all.length) {
 if (rounds.length) {
   for (const line of describeTells(rounds.map((r) => r.round))) console.log(`  ${line}`);
 }
-console.log(`  estimated spend: $${spentUsd.toFixed(4)}`);
+console.log(`  estimated spend this run: $${result.spentUsd.toFixed(4)}`);

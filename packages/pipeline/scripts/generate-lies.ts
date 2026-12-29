@@ -21,13 +21,16 @@
  *   --resume     continue an interrupted run: keep what --out already holds, do only the rest
  *   --dry-run    print the first prompt and a cost ceiling; make no calls
  *
+ * Each result is saved as it arrives. Without --resume, a run stops before spending anything
+ * if an output file already holds results.
+ *
  * PAID: Opus writes the lies; --verify adds Sonnet, Haiku and Tavily. Claude uses the
  * `ant auth login` credentials. Output is unreleased puzzle material: run it from
  * fibble-content, whose out/ is git-ignored.
  */
-import { appendFileSync, existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { describePlan, planEras } from '../src/generate/eras';
@@ -48,7 +51,8 @@ import { AnthropicLlmClient, Budget } from '../src/llm';
 import { MODELS, PRICES } from '../src/models';
 import { EXAMPLE_PROMPTS_DIR, loadPrompt, render } from '../src/prompts';
 import { RewordedTruthSchema } from '../src/reword/schemas';
-import { verifyLies } from '../src/verify/run';
+import { overwriteProblem, readRows, resumeProblem, startRows, stopOn } from '../src/run-file';
+import { needsRecheck, settledVerdicts, verifyLies } from '../src/verify/run';
 import { MIN_PLAUSIBILITY, VerifiedLieSchema } from '../src/verify/schemas';
 import { TavilyClient } from '../src/verify/tavily';
 
@@ -97,6 +101,7 @@ if (!parsed.success) {
 const args = parsed.data;
 const outFile = resolve(base, args.out);
 const stem = outFile.replace(/\.jsonl$/, '');
+const verifiedFile = `${stem}.verified.jsonl`;
 const promptsDir = args.prompts ? resolve(base, args.prompts) : EXAMPLE_PROMPTS_DIR;
 
 const truths = (await readFile(resolve(base, args.truths), 'utf8'))
@@ -149,6 +154,27 @@ if (args['dry-run']) {
   process.exit(0);
 }
 
+stopOn(overwriteProblem(args.verify ? [outFile, verifiedFile] : [outFile], args.resume));
+const savedRecords = args.resume ? readRows(outFile, GenerationRecordSchema) : [];
+const savedVerdicts = args.resume && args.verify ? readRows(verifiedFile, VerifiedLieSchema) : [];
+stopOn(
+  resumeProblem(
+    outFile,
+    savedRecords.map((r) => ({ inputIds: r.truthIds, promptVersion: r.trace.promptVersion })),
+    new Set(truths.map((t) => t.candidateId)),
+    prompt.version,
+  ),
+);
+// Only the prompts: a verdict whose lie is gone from --out is dropped below, not a mix-up.
+stopOn(
+  resumeProblem(
+    verifiedFile,
+    savedVerdicts.map((v) => ({ inputIds: [], promptVersion: v.trace.promptVersion })),
+    new Set(),
+    prompt.version,
+  ),
+);
+
 let tavily: TavilyClient | undefined;
 if (args.verify) {
   const envFile = resolve(base, args['env-file']);
@@ -166,22 +192,8 @@ if (args.verify) {
 const llm = new AnthropicLlmClient();
 const budget = new Budget(args.budget);
 const ctx = { promptVersion: prompt.version, dryRun: false, now: new Date() };
-const jsonl = (rows: unknown[]) =>
-  rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '');
 
-/** What an interrupted run already saved, or nothing without --resume. */
-const saved = async <T>(file: string, schema: z.ZodType<T>): Promise<T[]> =>
-  args.resume && existsSync(file)
-    ? (await readFile(file, 'utf8'))
-        .split('\n')
-        .filter((l) => l.trim())
-        .map((l) => schema.parse(JSON.parse(l)))
-    : [];
-
-// Results are appended as they arrive, so a crash keeps everything already paid for.
-await mkdir(dirname(outFile), { recursive: true });
-const keptRecords = (await saved(outFile, GenerationRecordSchema)).filter((r) => !r.error);
-await writeFile(outFile, jsonl(keptRecords));
+const keptRecords = savedRecords.filter((r) => !r.error);
 if (args.resume) console.log(`Resuming: ${keptRecords.length} pair(s) already done`);
 const { records: newRecords, notStarted } = await generateForPairs(
   remainingPairs(pairs, keptRecords),
@@ -193,7 +205,7 @@ const { records: newRecords, notStarted } = await generateForPairs(
     count: args.count,
     planTruths: pairs.flat(),
     alreadyUsed: keptRecords.flatMap((r) => r.accepted.map((l) => l.text)),
-    onRecord: (r) => appendFileSync(outFile, jsonl([r])),
+    onRecord: startRows(outFile, keptRecords),
   },
 );
 const records = [...keptRecords, ...newRecords];
@@ -215,12 +227,7 @@ if (tavily) {
     plausibility: await loadPrompt(promptsDir, 'plausibility'),
   };
   const wiki = new WikiClient({ cacheDir: join(resolve(base, args.cache), 'wikipedia') });
-  const verifiedFile = `${stem}.verified.jsonl`;
-  const lieIds = new Set(lies.map((l) => l.id));
-  const keptVerified = (await saved(verifiedFile, VerifiedLieSchema)).filter(
-    (v) => !v.error && lieIds.has(v.lie.id),
-  );
-  await writeFile(verifiedFile, jsonl(keptVerified));
+  const keptVerified = settledVerdicts(lies, savedVerdicts, args['min-plausibility']);
   const alreadyVerified = new Set(keptVerified.map((v) => v.lie.id));
   const { verified: newVerified, stats } = await verifyLies(
     lies
@@ -234,11 +241,15 @@ if (tavily) {
       tavily,
       budget,
       minPlausibility: args['min-plausibility'],
-      onVerified: (v) => appendFileSync(verifiedFile, jsonl([v])),
+      onVerified: startRows(verifiedFile, keptVerified),
     },
   );
   const verified = [...keptVerified, ...newVerified];
   if (stats.notStarted) console.log(`  lies not verified (budget reached): ${stats.notStarted}`);
+  const weak = verified.filter(needsRecheck).length;
+  if (weak) {
+    console.log(`  incomplete, because a call or a search failed: ${weak}; --resume rechecks them`);
+  }
 
   const report = gate2Report(pairs, records, verified);
   await writeFile(`${stem}.gate2.json`, JSON.stringify(report, null, 2) + '\n');

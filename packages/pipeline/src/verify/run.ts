@@ -91,6 +91,37 @@ export function passes(
 }
 
 /**
+ * True if a verdict can't be relied on: a call failed, or a search failed and the lie passed.
+ * A failed search can only have missed evidence that the lie is true, so a lie that failed
+ * anyway needs no second look.
+ */
+export const needsRecheck = (v: VerifiedLie): boolean =>
+  Boolean(v.error) ||
+  v.label === undefined ||
+  v.plausibility === undefined ||
+  (v.passed && v.searchErrors.length > 0);
+
+/**
+ * The saved verdicts an interrupted run can keep: complete, and about the same text. Whether
+ * each passed is worked out again, because this run's plausibility floor may be different.
+ */
+export function settledVerdicts(
+  lies: LieInput[],
+  saved: VerifiedLie[],
+  floor = MIN_PLAUSIBILITY,
+): VerifiedLie[] {
+  const text = new Map(lies.map((l) => [l.id, l.text]));
+  return saved
+    .filter((v) => text.get(v.lie.id) === v.lie.text)
+    .map((v) =>
+      v.label === undefined || v.plausibility === undefined
+        ? v
+        : { ...v, passed: passes(v.label, v.plausibility, floor) },
+    )
+    .filter((v) => !needsRecheck(v));
+}
+
+/**
  * Wikipedia evidence for one hit: the article's lead plus the section that best
  * matches the statement. Search only returns introductions, and DYK-style facts
  * often sit deep in the body (golden-v1 found 3 false lies this way). Falls back

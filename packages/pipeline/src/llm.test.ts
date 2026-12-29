@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { AnthropicLlmClient, Budget, isTransient, toCallUsage } from './llm';
+import { addUsage, AnthropicLlmClient, Budget, isTransient, toCallUsage } from './llm';
 import { estimateCostUsd } from './models';
 
 const RAW_USAGE = {
@@ -13,15 +13,31 @@ const RAW_USAGE = {
 
 /** A stand-in for the SDK client that records which endpoint was called. */
 /** `responses` are returned in turn (the last one repeats); an Error is thrown instead. */
-function fakeSdk(...responses: (Record<string, unknown> | Error)[]) {
+/** A Dropped one throws after the response started, when the API had already reported usage. */
+class Dropped {
+  constructor(
+    readonly usage: Record<string, unknown>,
+    /** Set when the reply had finished and the SDK then failed to parse it. */
+    readonly stopReason: string | null = null,
+    readonly error: Error = new Anthropic.AnthropicError('terminated'),
+  ) {}
+}
+function fakeSdk(...responses: (Record<string, unknown> | Error | Dropped)[]) {
   let n = 0;
-  const stream = () => ({
-    finalMessage: async () => {
-      const response = responses[Math.min(n++, responses.length - 1)];
-      if (response instanceof Error) throw response;
-      return response;
-    },
-  });
+  const stream = () => {
+    const response = responses[Math.min(n++, responses.length - 1)];
+    return {
+      currentMessage:
+        response instanceof Dropped
+          ? { usage: response.usage, stop_reason: response.stopReason }
+          : undefined,
+      finalMessage: async () => {
+        if (response instanceof Dropped) throw response.error;
+        if (response instanceof Error) throw response;
+        return response;
+      },
+    };
+  };
   const plain = vi.fn((_params: Record<string, unknown>) => stream());
   const beta = vi.fn((_params: Record<string, unknown>) => stream());
   const sdk = { messages: { stream: plain }, beta: { messages: { stream: beta } } };
@@ -88,12 +104,60 @@ describe('AnthropicLlmClient', () => {
 });
 
 describe('API failures', () => {
+  const quiet = () => {};
+  const parseError = new Anthropic.AnthropicError('Failed to parse structured output: ...');
+
+  it.each([
+    ['max_tokens', 'max-tokens'],
+    ['refusal', 'refusal'],
+    ['end_turn', 'unparseable'],
+  ])(
+    'reports a reply the SDK could not parse (stopped by %s) as %s, with usage and no retry',
+    async (stopReason, reason) => {
+      const { sdk, beta } = fakeSdk(new Dropped(RAW_USAGE, stopReason, parseError));
+      const result = await new AnthropicLlmClient(sdk, 0, quiet).structured(req('claude-opus-5-5'));
+      expect(result).toMatchObject({ ok: false, reason, usage: { inputTokens: 1000 } });
+      expect(beta).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('still stops the run on an SDK error from a reply that never finished', async () => {
+    const { sdk } = fakeSdk(new Dropped(RAW_USAGE, null, parseError));
+    await expect(
+      new AnthropicLlmClient(sdk, 0, quiet).structured(req('claude-opus-5-5')),
+    ).rejects.toBe(parseError);
+  });
+
   it('reports a call that keeps timing out as api-error with no spend, after 3 tries', async () => {
     const { sdk, beta } = fakeSdk(new Anthropic.APIConnectionTimeoutError());
-    const result = await new AnthropicLlmClient(sdk, 0).structured(req('claude-opus-5-5'));
+    const warn = vi.fn();
+    const result = await new AnthropicLlmClient(sdk, 0, warn).structured(req('claude-opus-5-5'));
     expect(result).toMatchObject({ ok: false, reason: 'api-error' });
     expect(result.usage.usd).toBe(0);
     expect(beta).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledTimes(3);
+  });
+
+  it('counts what a dropped attempt had used, and logs it, when the retry succeeds', async () => {
+    const { sdk } = fakeSdk(new Dropped({ ...RAW_USAGE, output_tokens: 3 }), {
+      stop_reason: 'end_turn',
+      parsed_output: { ok: true },
+      usage: RAW_USAGE,
+    });
+    const warn = vi.fn();
+    const result = await new AnthropicLlmClient(sdk, 0, warn).structured(req('claude-opus-5-5'));
+    expect(result.ok).toBe(true);
+    expect(result.usage).toMatchObject({ inputTokens: 2000, outputTokens: 503 });
+    // Opus: 2000 in at $4 and 503 out at $20, per million tokens
+    expect(result.usage.usd).toBeCloseTo((8000 + 10060) / 1e6, 10);
+    expect(warn.mock.calls).toEqual([[expect.stringMatching(/attempt 1 of 3.*terminated/)]]);
+  });
+
+  it('counts every dropped attempt when the call never completes', async () => {
+    const { sdk } = fakeSdk(new Dropped(RAW_USAGE));
+    const result = await new AnthropicLlmClient(sdk, 0, quiet).structured(req('claude-opus-5-5'));
+    expect(result).toMatchObject({ ok: false, reason: 'api-error', detail: 'terminated' });
+    expect(result.usage).toMatchObject({ inputTokens: 3000, outputTokens: 1500 });
   });
 
   it('retries a stream that dropped mid-response, and succeeds', async () => {
@@ -103,7 +167,7 @@ describe('API failures', () => {
       parsed_output: { ok: true },
       usage: RAW_USAGE,
     });
-    const result = await new AnthropicLlmClient(sdk, 0).structured(req('claude-opus-5-5'));
+    const result = await new AnthropicLlmClient(sdk, 0, quiet).structured(req('claude-opus-5-5'));
     expect(result).toMatchObject({ ok: true, output: { ok: true } });
     expect(beta).toHaveBeenCalledTimes(2);
   });
@@ -148,6 +212,13 @@ describe('cost tracking', () => {
         cacheReadTokens: 0,
       }),
     ).toBe(0.1);
+  });
+
+  it('adds two calls of the same model together', () => {
+    const one = toCallUsage('claude-haiku-5-5', { ...RAW_USAGE, cache_read_input_tokens: 7 });
+    const sum = addUsage(one, one);
+    expect(sum).toMatchObject({ inputTokens: 2000, outputTokens: 1000, cacheReadTokens: 14 });
+    expect(sum.usd).toBeCloseTo(2 * one.usd, 12);
   });
 
   it('counts cache writes at 1.25x input', () => {

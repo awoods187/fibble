@@ -573,6 +573,24 @@ record of a swap that was cut off. The second pass led to a redesign: the record
 first, and repeating a command finishes an interrupted swap. The third pass found faults in that
 redesign. Fixes came with tests.
 
+### Follow-up: protecting paid work
+
+An audit of the whole codebase found that four of the five paid commands wrote their results only at
+the end, so a crash or an expired login lost everything already paid for. All five now save each
+result as it arrives and take `--resume`. None of them replaces earlier results without it.
+
+Running the real scripts and SDK against a fake local API found a worse fault, which the unit tests'
+fake client had hidden: the SDK throws when a reply is cut off or has the wrong shape, so one bad
+answer stopped the whole run. It's now recorded as one rejection, as the code had always intended.
+
+Two smaller fixes: dropped calls now count towards the budget, and a lie needs answers to at least
+half its spotter samples. Before, a run that hit its budget could pass a lie on a single guess.
+
+A code review of the PR then found that `--resume` trusted too much. It kept verdicts reached while
+web search was down, results from other prompts or another batch, and rounds picked before every lie
+was scored. Each was reproduced first, then fixed with a test. Checking them turned up one more: a
+round was kept even after a recheck found that its lie was true.
+
 ### Follow-up: places give lies away too
 
 The prompt that fixed batch 1's dates told the model to look beyond Europe, and it overdid it:

@@ -8,10 +8,11 @@
  *
  * `page` writes an offline HTML page (no network requests). `apply` turns the downloaded
  * decisions into approved rounds (appended to --approved) and a review-log entry in --log.
+ * If `assemble --resume` added rounds after you reviewed, earlier decisions still apply, and a
+ * round that's already in --approved isn't added twice.
  * Both handle unreleased content: run them in fibble-content.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -20,8 +21,14 @@ import { CandidateRoundSchema } from '../src/assemble/schemas';
 import { GenerationRecordSchema } from '../src/generate/schemas';
 import { describeTells } from '../src/generate/tells';
 import { buildReviewPage } from '../src/review/page';
-import { applyDecisions, buildReviewItems, reviewSetIdFor } from '../src/review/review';
-import { ReviewDecisionsSchema } from '../src/review/schemas';
+import {
+  applyDecisions,
+  buildReviewItems,
+  newApprovals,
+  reviewSetIdFor,
+} from '../src/review/review';
+import { ApprovedRoundSchema, ReviewDecisionsSchema } from '../src/review/schemas';
+import { readRows } from '../src/run-file';
 
 const base = process.env.INIT_CWD ?? process.cwd();
 const [mode, ...rest] = process.argv.slice(2);
@@ -80,30 +87,30 @@ if (mode === 'page') {
     values.reviewer ??
     execFileSync('git', ['config', 'user.name'], { cwd: base, encoding: 'utf8' }).trim() ??
     'unknown';
-  const { approved, log } = applyDecisions(rounds, lies, decisions, reviewer);
+  const { approved: decided, log } = applyDecisions(rounds, lies, decisions, reviewer);
   const approvedFile = need(values.approved, 'approved');
   const logDir = need(values.log, 'log');
   // Don't append the same review twice.
-  const already =
-    existsSync(approvedFile) &&
-    (await readFile(approvedFile, 'utf8')).includes(`"reviewSetId":"${setId}"`);
-  if (already) {
+  const earlier = readRows(approvedFile, ApprovedRoundSchema);
+  if (earlier.some((a) => a.reviewSetId === decisions.setId)) {
     console.error(
-      `✗ ${approvedFile} already has rounds from review set ${setId}. Nothing written.`,
+      `✗ ${approvedFile} already has rounds from review set ${decisions.setId}. Nothing written.`,
     );
     process.exit(1);
   }
+  const { approved, repeated } = newApprovals(decided, earlier);
   await mkdir(dirname(approvedFile), { recursive: true });
   await appendFile(
     approvedFile,
     approved.map((a) => JSON.stringify(a)).join('\n') + (approved.length ? '\n' : ''),
   );
   await mkdir(logDir, { recursive: true });
-  const logFile = join(logDir, `${decisions.decidedAt.slice(0, 10)}-${setId}.json`);
+  const logFile = join(logDir, `${decisions.decidedAt.slice(0, 10)}-${decisions.setId}.json`);
   await writeFile(logFile, JSON.stringify(log, null, 2) + '\n');
   console.log(
     `✓ ${log.counts.approved} approved, ${log.counts.rejected} rejected, ${log.counts.undecided} undecided`,
   );
+  if (repeated) console.log(`  already approved earlier, so not added again: ${repeated}`);
   const reasons: Record<string, number> = {};
   for (const d of log.decisions) if (d.reason) reasons[d.reason] = (reasons[d.reason] ?? 0) + 1;
   if (Object.keys(reasons).length) console.log(`  rejected for: ${JSON.stringify(reasons)}`);

@@ -13,6 +13,7 @@ import type { RewordedTruth, StageContext } from '../types';
 
 export const FUN_TIERS = ['great', 'fine', 'boring'] as const;
 export type FunTier = (typeof FUN_TIERS)[number];
+type Fun = NonNullable<RewordedTruth['fun']>;
 
 /** What the ranking model returns (prompts/example-v1/rank-fun.md). */
 export const FunRankingSchema = z.object({
@@ -31,6 +32,10 @@ export interface RankOptions {
   batchSize?: number;
   /** Seed for the shuffle that mixes truths into batches. */
   seed?: string;
+  /** Rankings an interrupted run already paid for, by candidate id: only the rest are ranked. */
+  done?: Map<string, Fun>;
+  /** Called after each ranked batch with every truth so far, so a crash loses at most one batch. */
+  onBatch?: (truths: RewordedTruth[]) => void;
 }
 
 export interface RankStats {
@@ -45,6 +50,21 @@ export interface RankStats {
 export const maxGreat = (batch: number) => Math.max(1, Math.floor(batch * MAX_GREAT_SHARE));
 
 /**
+ * The rankings an interrupted run saved. That run also saved the truths it hadn't reached,
+ * with whatever ranking they came in with, so one that matches the input doesn't count.
+ */
+export function savedRankings(input: RewordedTruth[], saved: RewordedTruth[]): Map<string, Fun> {
+  const before = new Map(input.map((t) => [t.candidateId, JSON.stringify(t.fun)]));
+  return new Map(
+    saved.flatMap((t) =>
+      t.fun && before.has(t.candidateId) && before.get(t.candidateId) !== JSON.stringify(t.fun)
+        ? [[t.candidateId, t.fun] as const]
+        : [],
+    ),
+  );
+}
+
+/**
  * Rank truths in shuffled batches. Returns every truth, with `fun` set on those
  * the model ranked. If a batch has more "great" than allowed, the extras become
  * "fine" in the order the model listed them, so the cap holds even if the model ignores it.
@@ -55,8 +75,16 @@ export async function rankTruths(
   opts: RankOptions,
 ): Promise<{ truths: RewordedTruth[]; usage: CallUsage[]; stats: RankStats }> {
   const size = opts.batchSize ?? RANK_BATCH_SIZE;
-  const shuffled = seededShuffle(truths, opts.seed ?? ctx.now.toISOString().slice(0, 10));
-  const fun = new Map<string, NonNullable<RewordedTruth['fun']>>();
+  const fun = new Map(opts.done);
+  const shuffled = seededShuffle(
+    truths.filter((t) => !fun.has(t.candidateId)),
+    opts.seed ?? ctx.now.toISOString().slice(0, 10),
+  );
+  const withFun = () =>
+    truths.map((t) => {
+      const f = fun.get(t.candidateId);
+      return f ? { ...t, fun: f } : t;
+    });
   const usage: CallUsage[] = [];
 
   for (let start = 0; start < shuffled.length; start += size) {
@@ -91,16 +119,13 @@ export async function rankTruths(
         promptVersion: opts.prompt.version,
       });
     }
+    opts.onBatch?.(withFun());
   }
 
-  const out = truths.map((t) => {
-    const f = fun.get(t.candidateId);
-    return f ? { ...t, fun: f } : t;
-  });
   const tiers: Record<FunTier, number> = { great: 0, fine: 0, boring: 0 };
   for (const f of fun.values()) tiers[f.tier]++;
   return {
-    truths: out,
+    truths: withFun(),
     usage,
     stats: {
       truths: truths.length,
