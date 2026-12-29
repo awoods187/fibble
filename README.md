@@ -135,11 +135,15 @@ packages/shared/       Puzzle types, Zod schemas and pure game logic
 packages/db/           Neon Postgres store, migrations and role checks
 packages/pipeline/     Content pipeline stages, prompts and evals
 tools/icons/           Renders the app icons
-tools/review/          Placeholder; the review page lives in packages/pipeline
 tools/security/        Secret scanner and repo guard tests
 content-example/       3 sample days
 docs/                  Architecture, ADRs, AI-development log
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem,
+[tell us privately](https://github.com/awoods187/fibble/security/advisories/new).
 
 ## License and attribution
 

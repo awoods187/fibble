@@ -4,7 +4,7 @@ import type { Puzzle } from '@fibble/shared';
  * Where puzzles come from. The app depends only on this interface.
  *
  * - FileContentSource reads content-example/ (local dev and tests).
- * - A Postgres implementation will read published days in production.
+ * - PostgresContentSource reads published days (production).
  *
  * A ContentSource returns full puzzles, answers included. It must only be
  * used on the server; route handlers strip answers before responding.

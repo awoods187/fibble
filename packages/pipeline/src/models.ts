@@ -18,8 +18,6 @@ export const MODELS = {
   verifyJudge: 'claude-sonnet-5-5',
   /** Sonnet: rates whether a statement is believable, from the statement alone. */
   plausibility: 'claude-sonnet-5-5',
-  /** Haiku: high-volume, low-stakes tagging (category, entities). */
-  classify: 'claude-haiku-5-5',
   /** Haiku: first-draft rewording of harvested claims into house style. */
   rewordDraft: 'claude-haiku-5-5',
   /** Haiku: guesses the lie 10 times per round to catch lies detectable by style alone. */
@@ -36,13 +34,6 @@ export const STYLE_SPOTTER = {
   maxDetectionRate: 0.7,
   /** A lie needs answers to at least this share of its samples; fewer is too much luck to pass. */
   minAnsweredShare: 0.5,
-} as const;
-
-/** Dedupe thresholds from PRD section 5, stage 6. */
-export const DEDUPE = {
-  maxCosineSimilarity: 0.85,
-  articleReuseDays: 365,
-  entityReuseDays: 90,
 } as const;
 
 /**
