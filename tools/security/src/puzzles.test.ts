@@ -33,6 +33,8 @@ describe('holdsRealPuzzle', () => {
     ['a generated lie', { accepted: [{ ...card(1), lieNote: 'Made up.' }] }],
     ['a checked lie', { lie: card(1), passed: true }],
     ['a truth', truth(1)],
+    ['a lie waiting to be checked', { id: 'a', category: 'History', ...card(1) }],
+    ['a real golden set', { version: 'v3', items: [{ category: 'History', ...card(1) }] }],
   ])('spots %s', (_, value) => {
     // Through JSON, as in a file: this also drops the keys set to undefined.
     expect(holdsRealPuzzle(JSON.parse(JSON.stringify(value)))).toBe(true);
@@ -41,7 +43,18 @@ describe('holdsRealPuzzle', () => {
   it.each<[string, unknown]>([
     ['a sample day', { ...day, sample: true }],
     ['a list of sample days', [{ ...day, sample: true }]],
-    ['a golden set item', { items: [{ ...card(1), expected: 'lie', source: { title: 'X' } }] }],
+    [
+      'the example golden set',
+      { version: 'example-v1', items: [{ category: 'History', ...card(1), expected: 'lie' }] },
+    ],
+    [
+      'an eval report, which is only numbers',
+      {
+        version: 'v3',
+        labels: { truth: { supported: 9 }, lie: { supported: 0 } },
+        misses: [{ id: 'a', expected: 'lie', label: 'supported', passed: false, why: 'label' }],
+      },
+    ],
     ['a package file', { name: 'x', scripts: { test: 'vitest run' }, files: ['a'] }],
     ['a plain value', null],
   ])('passes %s', (_, value) => {
@@ -92,6 +105,15 @@ describe('realPuzzleFiles', () => {
       'tracked.json',
       'untracked.jsonl',
     ]);
+  });
+
+  it('checks the staged version, which is what a commit takes', async () => {
+    await put('deleted.json', day);
+    await put('changed.json', day);
+    git('add', '.');
+    await rm(join(dir, 'deleted.json'));
+    await put('changed.json', {});
+    expect((await realPuzzleFiles(dir)).sort()).toEqual(['changed.json', 'deleted.json']);
   });
 
   it('skips an ignored file until someone forces it in', async () => {

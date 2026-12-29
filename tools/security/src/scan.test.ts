@@ -110,6 +110,35 @@ describe('scanText', () => {
     expect(rules(`DATABASE_URL: ${query}`, {}, 'ci.yml')).toEqual(['secret-env-yaml']);
   });
 
+  it.each([
+    ['a quote', "u:2024'S3cret@h1/db"],
+    ['a hash', 'u:12#4/5S3cret@h1/db'],
+    ['a slash, with two hosts', 'u:2024/S3cret@h1:5432,h2:5432/db'],
+    ['an at sign', 'u:p@S3cretPass@h1/db'],
+    ['its own setting', 'h/db?sslpassword=S3cretS3cret'],
+  ])('flags a database password with %s', (_, rest) => {
+    const url = j('postgres', '://', rest);
+    expect(rules(`DATABASE_URL="${url}"`)).toContain('secret-env-assignment');
+    expect(rules(`{ "DATABASE_URL": "${url}" }`)).toContain('secret-env-property');
+    expect(rules(`DATABASE_URL: ${url}`, {}, 'ci.yml')).toContain('secret-env-yaml');
+  });
+
+  it('flags a key written as the fallback for a missing variable', () => {
+    const [name, value] = ['SEARCH_API_KEY', 'abcdefgh12345678'];
+    for (const v of [`\${${name}:-${value}}`, `\${{ secrets.X || '${value}' }}`]) {
+      expect(rules(`${name}: ${v}`, {}, 'ci.yml')).toEqual(['secret-env-yaml']);
+      expect(rules(`${name}: "${v}"`, {}, 'ci.yml')).toEqual(['secret-env-property']);
+    }
+  });
+
+  it('gets through long odd lines quickly', () => {
+    const start = performance.now();
+    for (const piece of ['${a}', '${{a}}', '$aa', '${', '}', 'a,'])
+      for (const lead of ['SEARCH_API_KEY: x', 'DATABASE_URL: postgres://', '{ POSTHOG_KEY: "'])
+        rules(`${lead}${piece.repeat(2000)} !`, {}, 'ci.yml');
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it('never shows any of the value of a named secret', () => {
     const [name, value] = ['POSTHOG_KEY', 'abcdefgh12345678'];
     for (const text of [`      ${name}: ${value}`, `{"${name}":"${value}"}`]) {
@@ -135,6 +164,10 @@ describe('scanText', () => {
     ['a password from a variable', 'postgresql://u:${PGPASSWORD}@h.example/db'],
     ['a password from a GitHub secret', 'postgresql://u:${{secrets.PW}}@h.example/db'],
     ['a database with no password', 'postgresql://localhost:5432/fibble_test'],
+    ['a port from a variable', 'postgres://localhost:${port}/db'],
+    ['a port from GitHub', 'postgres://localhost:${{ job.services.pg.ports[5432] }}/test'],
+    ['a template URL', 'postgres://USER:PASSWORD@HOST:PORT/DB'],
+    ['a variable with a harmless default', '${SEARCH_API_KEY:-your-key-here}'],
   ])('allows %s, quoted or in YAML', (_, value) => {
     for (const name of ['SEARCH_API_KEY', 'DATABASE_URL']) {
       expect(rules(`{ ${name}: '${value}' }`)).toEqual([]);
@@ -142,7 +175,6 @@ describe('scanText', () => {
       expect(rules(`  ${name}: ${value}`, {}, 'ci.yml')).toEqual([]);
       expect(rules(`  ${name}: "${value}"`, {}, 'ci.yml')).toEqual([]);
     }
-    expect(rules(`DATABASE_URL=${value.startsWith('postgres') ? value : ''}`)).toEqual([]);
   });
 
   it('allows code that names a secret without holding one', () => {

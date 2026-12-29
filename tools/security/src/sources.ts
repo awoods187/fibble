@@ -25,6 +25,12 @@ export function committableFiles(root: string): string[] {
   return nulList(git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']));
 }
 
+/** The version of a file the next commit would contain, or undefined if git isn't tracking it. */
+export function stagedText(root: string, name: string): string | undefined {
+  const tracked = git(root, ['ls-files', '-z', '--cached', '--', `:(literal)${name}`]).length > 0;
+  return tracked ? git(root, ['show', `:${name}`]).toString('utf8') : undefined;
+}
+
 async function walk(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true });
   return entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));

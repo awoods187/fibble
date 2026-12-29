@@ -101,7 +101,8 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
     time, `maxlag`, backoff and an on-disk cache. Tests use a fake `fetch`, never the network.
 12. **Security.** Read [docs/security.md](docs/security.md) before touching auth, env vars,
     API routes or workflows. Never open `.env` files other than `.env.example`, never print
-    env values, and run `pnpm check:secrets` before committing. New workflow actions are
+    env values, and run `pnpm check:secrets` and `pnpm --filter @fibble/security test` (it looks for
+    real puzzles) before committing. New workflow actions are
     pinned to a full commit SHA. AGENTS.md repeats these rules for other coding agents.
 13. **Spending money.** Every Claude call goes through `LlmClient` (`src/llm.ts`) with a
     `Budget`; tests use a fake client and never call the API. Paid commands take `--budget`

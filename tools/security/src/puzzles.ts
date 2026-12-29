@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { committableFiles } from './sources';
+import { committableFiles, stagedText } from './sources';
 
 /**
  * Finds real puzzles that could be committed here (CLAUDE.md rule 2). Only a test uses it, never
@@ -13,10 +13,10 @@ import { committableFiles } from './sources';
 const DATA_FILE = /\.(?:jsonl?|ndjson)(?:\.|$)/i;
 
 /** Keys that only appear next to an answer: in rounds, lies, and the pipeline's records of them. */
-const ANSWER_KEYS = ['lie', 'lieId', 'lieIndex', 'lieNote'];
+const ANSWER_KEYS = ['lieId', 'lieIndex', 'lieNote'];
 
 /** The same signs, for text that isn't valid JSON. */
-const PUZZLE_KEY = /"(?:lie|lieId|lieIndex|lieNote|statements|expansion)"\s*:/;
+const PUZZLE_KEY = /"(?:lieId|lieIndex|lieNote|statements|expansion)"\s*:/;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -25,15 +25,24 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 function isPuzzlePart(o: Record<string, unknown>): boolean {
   return (
     ANSWER_KEYS.some((key) => key in o) ||
-    ('text' in o && 'expansion' in o) ||
+    ('text' in o && ('expansion' in o || 'category' in o)) ||
+    (isObject(o.lie) && 'text' in o.lie) ||
     (Array.isArray(o.statements) && o.statements.length > 0)
   );
 }
 
-/** True if there's puzzle content anywhere in `value`, outside an object marked `sample: true`. */
+/**
+ * Meant to be public: `sample: true`, or an example golden set. Golden sets have no `sample` field,
+ * and the public one is versioned `example-v1`, like the public prompts.
+ */
+const isExample = (o: Record<string, unknown>) =>
+  o.sample === true ||
+  (typeof o.version === 'string' && o.version.startsWith('example-') && 'items' in o);
+
+/** True if there's puzzle content anywhere in `value`, outside an object marked as an example. */
 export function holdsRealPuzzle(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(holdsRealPuzzle);
-  if (!isObject(value) || value.sample === true) return false;
+  if (!isObject(value) || isExample(value)) return false;
   return isPuzzlePart(value) || Object.values(value).some(holdsRealPuzzle);
 }
 
@@ -56,14 +65,24 @@ export function textHoldsRealPuzzle(text: string): boolean {
   });
 }
 
+/** Undefined if the file is gone. Any other failure to read it is an error, not a pass. */
+async function textOnDisk(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw e;
+  }
+}
+
 /** Committable JSON and JSONL files with a real puzzle in them. Names only, safe for CI logs. */
 export async function realPuzzleFiles(root: string): Promise<string[]> {
   const found: string[] = [];
   for (const name of committableFiles(root)) {
     if (!DATA_FILE.test(name)) continue;
-    // A tracked file deleted in the working tree has nothing left to read.
-    const text = await readFile(join(root, name), 'utf8').catch(() => '');
-    if (textHoldsRealPuzzle(text)) found.push(name);
+    // A commit takes the staged version, which can differ from the file on disk or outlive it.
+    const texts = [stagedText(root, name), await textOnDisk(join(root, name))];
+    if (texts.some((text) => text !== undefined && textHoldsRealPuzzle(text))) found.push(name);
   }
   return found;
 }

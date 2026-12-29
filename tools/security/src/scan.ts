@@ -44,11 +44,19 @@ export const SECRET_ENV_NAMES = [
 const PLACEHOLDER_PASSWORD =
   /^(?:password|pass|secret|changeme|\*+|x+|<[^>]*>|\$\{[^}]*\}+|\$[A-Z_]+)$/i;
 
-/** A database URL with no password, or a placeholder one. Anything it can't read isn't harmless. */
+/**
+ * A database URL with no password, or a placeholder one. It has to make sense from end to end: a
+ * part it can't read, or a second `@`, may be a piece of a password.
+ */
 function isHarmlessDatabaseUrl(value: string): boolean {
-  const url = /^postgres(?:ql)?:\/\/(?:[^:@/]*(?::(.*))?@)?[^:@/]*(?::\d+)?(?:[/?]|$)/.exec(value);
-  if (!url || /[?&]password=/i.test(value)) return false;
-  return url[1] === undefined || PLACEHOLDER_PASSWORD.test(url[1]);
+  const reference = String.raw`\$\w+\b|\$\{[^}]*\}+`;
+  const url = new RegExp(
+    String.raw`^postgres(?:ql)?://(?:[^:@/]*(?::(?<password>.*))?@)?` + // user:password@
+      String.raw`(?:${reference}|[\w.-])+(?::(?:\d+|[A-Z]+|${reference}))?(?:[/?][^@]*)?$`, // host:port/db
+  ).exec(value);
+  if (!url || /[?&]\w*password=/i.test(value)) return false;
+  const password = url.groups?.password;
+  return password === undefined || PLACEHOLDER_PASSWORD.test(password);
 }
 
 /**
@@ -62,10 +70,23 @@ const NOT_A_KEY = [
   PLACEHOLDER_PASSWORD,
 ];
 
-const isHarmlessValue = (value: string) =>
-  NOT_A_KEY.some((p) => p.test(value)) || isHarmlessDatabaseUrl(value);
+function isHarmlessValue(value: string): boolean {
+  if (value.length < 8) return true;
+  // ${NAME:-fallback} or ${{ secrets.NAME || 'fallback' }}: the fallback is a value of its own.
+  const fallback = /^\$\{(?:\w+:?-|\{.*\|\|\s*')([^}']*)/.exec(value)?.[1];
+  if (fallback !== undefined) return isHarmlessValue(fallback);
+  return NOT_A_KEY.some((p) => p.test(value)) || isHarmlessDatabaseUrl(value);
+}
 
 const NAMES = `(?:${SECRET_ENV_NAMES.join('|')})`;
+
+const YAML = /\.ya?ml$/i;
+/** What an unquoted YAML value can start with: not a quote, comment, list, alias or block. */
+const YAML_START = String.raw`(?=[^\s'"#&*!|>{}[\],])`;
+/** `${NAME}` or `${{ secrets.NAME }}`, which may have spaces inside. */
+const BRACES = String.raw`\$\{[^}\n]*\}+(?!\})`;
+/** One step through a value. The two choices never overlap, so a long line can't stall the scan. */
+const step = (character: string) => `(?:${BRACES}|(?!${BRACES})${character})`;
 
 export const VALUE_RULES: Rule[] = [
   {
@@ -122,31 +143,41 @@ export const VALUE_RULES: Rule[] = [
     pattern: new RegExp(
       // [ \\t] not \\s: with the m flag, \\s would run on into the next line.
       // (?!op://) lets 1Password references through: they name a secret, they aren't one.
-      `^[ \\t]*(?:export[ \\t]+)?${NAMES}[ \\t]*=[ \\t]*['"]?(?!op://)(?<value>[^\\s'"#$][^\\s'"#]{7,})`,
+      `^[ \\t]*(?:export[ \\t]+)?${NAMES}[ \\t]*=[ \\t]*['"]?(?!op://)([^\\s'"#$][^\\s'"#]{7,})`,
       'gm',
     ),
-    harmless: isHarmlessDatabaseUrl,
   },
   {
     id: 'secret-env-property',
     description: 'A secret env var given a quoted value, as in JSON, TypeScript or YAML',
     // Not after a dot: in `ok ? env.POSTHOG_KEY : 'none'` it's being read, not set.
     pattern: new RegExp(
-      `(?<![\\w.-])(["']?)${NAMES}\\1[ \\t]*:[ \\t]*(["'\`])(?<value>[^\\s'"\`]{8,})\\2`,
+      `(?<![\\w.-])(["']?)${NAMES}\\1[ \\t]*:[ \\t]*(["'\`])(?<value>${step('(?!\\2)\\S')}+)\\2`,
       'g',
+    ),
+    harmless: isHarmlessValue,
+  },
+  // Outside YAML an unquoted value is code or prose: `DATABASE_URL: z.string()`. In YAML it must be
+  // a single word, or it's prose there too.
+  {
+    id: 'secret-env-yaml',
+    description: 'A secret env var given an unquoted value on a line of YAML',
+    files: YAML,
+    pattern: new RegExp(
+      `^[ \\t]*(?:-[ \\t]+)?(["']?)${NAMES}\\1[ \\t]*:[ \\t]+` +
+        `(?<value>${YAML_START}${step('\\S')}+)(?=[ \\t]*$|[ \\t]+#)`,
+      'gm',
     ),
     harmless: isHarmlessValue,
   },
   {
     id: 'secret-env-yaml',
-    description: 'A secret env var given an unquoted value in YAML',
-    // Elsewhere an unquoted value is code or prose: `DATABASE_URL: z.string()`.
-    files: /\.ya?ml$/i,
-    // One word only, up to the end of the line, a comment, or the next entry in { braces }.
+    description: 'A secret env var given an unquoted value inside { braces } in YAML',
+    files: YAML,
     pattern: new RegExp(
-      `(?:^[ \\t]*(?:-[ \\t]+)?|[{,][ \\t]*)(["']?)${NAMES}\\1[ \\t]*:[ \\t]+` +
-        `(?<value>[^\\s'"#&*!|>{}[\\],](?:\\$\\{[^}\\n]*\\}+|[^\\s,}]){7,})(?=[ \\t]*(?:$|[,}#]))`,
-      'gm',
+      `[{,][ \\t]*(["']?)${NAMES}\\1[ \\t]*:[ \\t]+` +
+        `(?<value>${YAML_START}${step('[^\\s,}]')}+)(?=[ \\t]*[,}])`,
+      'g',
     ),
     harmless: isHarmlessValue,
   },
