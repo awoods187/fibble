@@ -95,6 +95,7 @@ pnpm dev                # http://localhost:3000 shows a sample round
 | `pnpm lint`             | ESLint across the monorepo                                               |
 | `pnpm typecheck`        | TypeScript strict-mode checks                                            |
 | `pnpm test`             | Vitest unit and API tests                                                |
+| `pnpm test:e2e`         | Browser tests: build the game, then play it on phone and desktop         |
 | `pnpm validate:content` | Check `content-example/` against the puzzle schema                       |
 | `pnpm harvest`          | Pipeline stage 1: harvest DYK hooks (see below)                          |
 | `pnpm reword`           | Pipeline stage 2: reword and fact-check (**paid**)                       |
@@ -111,6 +112,9 @@ pnpm dev                # http://localhost:3000 shows a sample round
 | `pnpm db:check`         | Check a database role's connection and privileges                        |
 | `pnpm check:secrets`    | Scan for leaked keys ([security](docs/security.md))                      |
 | `pnpm format`           | Format with Prettier                                                     |
+
+Before the first `pnpm test:e2e`, and after a Playwright update, download its browsers:
+`pnpm --filter @fibble/web exec playwright install chromium webkit`.
 
 The app reads the three sample days in [`content-example/`](content-example), so no
 database or API keys are needed to run it. Copy `.env.example` to `.env.local` only when

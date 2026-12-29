@@ -43,6 +43,29 @@ jobs:
       # The browser bundle must contain no secret values or secret env var names.
       - run: pnpm check:secrets --bundle apps/web/.next/static
 
+  # The built game, played in Chromium and WebKit (Safari's engine) with the sample days.
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @fibble/web exec playwright install --with-deps chromium webkit
+      - run: pnpm test:e2e
+      # Screenshots and a step-by-step trace of each failure.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
+
   # Not a required check: a new advisory with no fix yet shouldn't block every PR.
   # Dependabot security updates open fix PRs for these automatically.
   audit:

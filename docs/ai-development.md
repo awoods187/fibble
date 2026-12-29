@@ -587,3 +587,17 @@ A separate review then found seven ways the matcher misread places, and reading 
 in the ADR: that missing small towns was harmless because lies would be missed too. Lies were being
 told to name no place at all, so an unfamiliar town would have meant "true". Lies can now be planned
 with a little-known place. Each finding has tests.
+
+### Follow-up: error pages and browser tests
+
+Added our own 404 and error pages, and Playwright tests that play the built game: full days by
+swipe, list view and keyboard, plus resuming, retrying, reporting, offline, and a broken site. They
+run in Chromium, sized as an Android phone and a desktop, and in WebKit, sized as an iPhone. Until
+now all of this was checked by hand.
+
+Every test passed on the first run, which proved little. Planting ten bugs in one throwaway
+build showed that one of them didn't work: a card that had flown off the screen still counted as
+"visible". It now checks where the card ends up.
+
+WebKit upgrades even `localhost` to https when the page's policy says
+`upgrade-insecure-requests`, so nothing loaded. The WebKit tests drop that one rule and keep the rest.
