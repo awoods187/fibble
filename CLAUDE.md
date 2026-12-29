@@ -23,6 +23,7 @@ pnpm dev                 # web app on http://localhost:3000 (sample content)
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm test:e2e            # builds, then plays the game in Chromium and WebKit (apps/web/e2e)
 pnpm validate:content    # checks content-example/ against the schema
 pnpm harvest --months 2024-05 --out out/candidates.jsonl   # stage 1, free Wikipedia APIs
 pnpm reword --in out/candidates.jsonl --out out/truths.jsonl --budget 1   # stage 2, PAID (Claude)
@@ -46,17 +47,17 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
 
 ## Folder map
 
-| Path                 | What lives there                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/web/`          | Next.js App Router game. `src/app/api/` route handlers, `src/lib/content/` ContentSource, `src/lib/puzzle-service.ts` date gate and answer logic |
-| `packages/shared/`   | Zod schemas (`schema.ts`), categories, date gating, `toPublicPuzzle`, `buildAnswerResult`, `buildShareText`                                      |
-| `packages/db/`       | `PuzzleStore` over Neon Postgres, the migration SQL, `db:check` (ADR 0012, docs/hosting.md)                                                      |
-| `packages/pipeline/` | Typed stages (`src/stages/`), harvest (`src/harvest/`), record schemas (`src/schemas.ts`), `models.ts`, `prompts/example-v1/`, `evals/`          |
-| `tools/review/`      | Placeholder for the local review UI                                                                                                              |
-| `tools/security/`    | `check:secrets` scanner and repo guard tests (see `docs/security.md`)                                                                            |
-| `tools/icons/`       | `render-icons.mjs`: renders `apps/web/public/icons/icon.svg` to the PNG app icons with local Chrome                                              |
-| `content-example/`   | Three sample days, `"sample": true`                                                                                                              |
-| `docs/`              | `architecture.md`, `adr/`, `ai-development.md` (and the local-only `PRD.md`)                                                                     |
+| Path                 | What lives there                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/`          | Next.js App Router game. `src/app/api/` route handlers, `src/lib/content/` ContentSource, `src/lib/puzzle-service.ts` date gate and answer logic                    |
+| `packages/shared/`   | Zod schemas (`schema.ts`), categories, date gating, `toPublicPuzzle`, `buildAnswerResult`, `buildShareText`                                                         |
+| `packages/db/`       | `PuzzleStore` over Neon Postgres, the migration SQL, `db:check` (ADR 0012, docs/hosting.md)                                                                         |
+| `packages/pipeline/` | Typed stages (`src/stages/`), harvest (`src/harvest/`), record schemas (`src/schemas.ts`), `models.ts`, `prompts/example-v1/`, `evals/`                             |
+| `tools/review/`      | Placeholder for the local review UI                                                                                                                                 |
+| `tools/security/`    | `check:secrets` scanner and repo guard tests (see `docs/security.md`)                                                                                               |
+| `tools/icons/`       | `render-icons.mjs`: renders `apps/web/public/icons/icon.svg` to the PNG app icons with local Chrome. `preview.html`: the link preview card, with its render command |
+| `content-example/`   | Three sample days, `"sample": true`                                                                                                                                 |
+| `docs/`              | `architecture.md`, `adr/`, `ai-development.md` (and the local-only `PRD.md`)                                                                                        |
 
 ## Rules
 
@@ -70,6 +71,8 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
    `packages/shared/src/schema.ts`. Don't hand-write parallel interfaces; change the schema
    and let the compiler find every caller.
 4. **Every new function gets tests** (Vitest). Pure logic belongs in `packages/shared` with unit tests.
+   What a player does on screen gets a browser test in `apps/web/e2e/` (Playwright). They play the
+   sample days only, and `playwright.config.ts` blanks the database and PostHog settings: keep it so.
 5. **Answers never reach the client before a choice.** Puzzle responses go through
    `toPublicPuzzle` (an allow-list). Never pass a full `Puzzle` to a client component or a
    response. Route handlers go through `getPlayablePuzzle` so the date gate can't be skipped.

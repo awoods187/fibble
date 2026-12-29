@@ -131,6 +131,8 @@ export const PublicPuzzleSchema = z.strictObject({
   sample: z.boolean().optional(),
   date: PuzzleDateSchema,
   puzzleNumber: z.int().positive(),
+  /** The last day before this one that had a puzzle, so a gap doesn't break streaks (ADR 0019). */
+  previousDate: PuzzleDateSchema.optional(),
   rounds: z.array(PublicRoundSchema).length(ROUNDS_PER_PUZZLE),
 });
 

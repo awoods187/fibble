@@ -21,6 +21,25 @@ export async function fetchPuzzle(date: string): Promise<PuzzleFetch> {
   return { ok: true, puzzle: PublicPuzzleSchema.parse(await res.json()) };
 }
 
+/** Give up on a check after this long: a phone that just woke can leave a request hanging. */
+const CHECK_TIMEOUT_MS = 10_000;
+
+/**
+ * Whether a date has a puzzle, or undefined if the server didn't say. Only the status counts: a
+ * page left open since before an update may not understand the puzzle itself.
+ */
+export async function hasPuzzle(date: string): Promise<boolean | undefined> {
+  try {
+    const res = await fetch(`/api/puzzle/${date}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+    });
+    return res.ok ? true : res.status === 404 ? false : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The round was replaced since this page loaded it (ADR 0015): fetch the puzzle again. */
 export class RoundReplacedError extends Error {}
 

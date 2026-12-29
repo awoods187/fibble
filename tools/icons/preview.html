@@ -1,0 +1,139 @@
+<!doctype html>
+<!--
+  The preview card shown when a Fibble link is shared: apps/web/src/app/opengraph-image.png.
+  After changing it (or the game's name), render it again from the repo root:
+
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+    --window-size=1200,630 --hide-scrollbars --virtual-time-budget=5000 \
+    --screenshot=apps/web/src/app/opengraph-image.png "file://$PWD/tools/icons/preview.html"
+
+  Needs a connection, for the fonts. Update opengraph-image.alt.txt next to the image too.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600&family=Geist+Mono:wght@500;700&display=block"
+    />
+    <style>
+      :root {
+        --metal: linear-gradient(135deg, #f4f5f7 0%, #a8adb6 50%, #6e737c 100%);
+      }
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        position: relative;
+        background: #0a0a0b;
+        color: #e8e8ec;
+        font-family: Geist, sans-serif;
+      }
+      .words {
+        position: absolute;
+        left: 84px;
+        top: 188px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 148px;
+        line-height: 1.05;
+        font-weight: 600;
+        letter-spacing: -0.04em;
+        background: var(--metal);
+        background-clip: text;
+        color: transparent;
+        padding-right: 12px;
+      }
+      .words p {
+        margin: 22px 0 0;
+        font-size: 40px;
+        line-height: 1.35;
+        color: #b8bcc4;
+      }
+      .card {
+        position: absolute;
+        width: 268px;
+        height: 366px;
+        box-sizing: border-box;
+        padding: 26px;
+        border-radius: 26px;
+        background: #141416;
+        border: 2px solid #2a2a2e;
+        box-shadow:
+          inset 0 2px 0 0 rgb(255 255 255 / 0.08),
+          0 24px 60px rgb(0 0 0 / 0.6);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .card.a {
+        left: 640px;
+        top: 142px;
+        transform: rotate(-9deg);
+      }
+      .card.b {
+        left: 890px;
+        top: 142px;
+        transform: rotate(9deg);
+      }
+      .card.fib {
+        left: 765px;
+        top: 118px;
+        background: #1c1c1f;
+        border-color: #e5484d;
+      }
+      .stamp {
+        align-self: flex-start;
+        font-family: 'Geist Mono', monospace;
+        font-weight: 700;
+        font-size: 26px;
+        letter-spacing: 0.2em;
+        padding: 6px 8px 6px 14px;
+        border: 2px solid #b8bcc4;
+        border-radius: 10px;
+        color: #e8e8ec;
+      }
+      .fib .stamp {
+        border-color: #e5484d;
+        color: #e5484d;
+        transform: rotate(-4deg);
+      }
+      .lines i {
+        display: block;
+        height: 14px;
+        margin-top: 16px;
+        border-radius: 7px;
+        background: #3a3a40;
+      }
+      .fib .lines i {
+        background: #55565d;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="words">
+      <h1>Fibble</h1>
+      <p>Two truths. One fib.<br />Five rounds a day.</p>
+    </div>
+    <div class="card a">
+      <span class="stamp">TRUE</span>
+      <div class="lines">
+        <i></i><i style="width: 92%"></i><i style="width: 97%"></i><i style="width: 54%"></i>
+      </div>
+    </div>
+    <div class="card b">
+      <span class="stamp" style="align-self: flex-end">TRUE</span>
+      <div class="lines">
+        <i></i><i style="width: 88%"></i><i style="width: 95%"></i><i style="width: 61%"></i>
+      </div>
+    </div>
+    <div class="card fib">
+      <span class="stamp">FIB</span>
+      <div class="lines">
+        <i style="width: 96%"></i><i></i><i style="width: 90%"></i><i style="width: 48%"></i>
+      </div>
+    </div>
+  </body>
+</html>

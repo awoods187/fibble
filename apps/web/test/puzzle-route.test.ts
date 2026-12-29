@@ -2,6 +2,7 @@ import { PublicPuzzleSchema } from '@fibble/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/api/puzzle/[date]/route';
 import { handleGetPuzzle } from '@/lib/puzzle-service';
+import { getTodaysPublicPuzzle } from '@/lib/todays-puzzle';
 import { allKeys, FORBIDDEN_KEYS, params, productionLikeSource } from './helpers';
 
 const get = (date: string) => GET(new Request(`http://test/api/puzzle/${date}`), params({ date }));
@@ -20,6 +21,11 @@ describe('GET /api/puzzle/[date] (route)', () => {
     const body = await res.json();
     expect(PublicPuzzleSchema.safeParse(body).success).toBe(true);
     expect(body.rounds).toHaveLength(5);
+  });
+
+  it('says which day had the previous puzzle, so gaps keep streaks (ADR 0019)', async () => {
+    expect((await (await get('2026-11-25')).json()).previousDate).toBe('2026-11-24');
+    expect(await (await get('2026-11-24')).json()).not.toHaveProperty('previousDate');
   });
 
   it.each(['2026-11-24', '2026-11-25'])('never returns answer fields (%s)', async (date) => {
@@ -50,6 +56,23 @@ describe('GET /api/puzzle/[date] (route)', () => {
 
   it('is not cacheable', async () => {
     expect((await get('2026-11-24')).headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('when only the previous date lookup fails', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('still serves the puzzle, from the API and on the page', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const source = productionLikeSource();
+    vi.spyOn(source, 'previousDate').mockRejectedValue(new Error('timeout'));
+    const now = new Date('2026-11-25T12:00:00Z');
+    const res = await handleGetPuzzle(source, '2026-11-25', now);
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('previousDate');
+    const page = await getTodaysPublicPuzzle(source, now, { fallbackToFirstSample: false });
+    expect(page?.date).toBe('2026-11-25');
+    expect(log).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -161,6 +161,10 @@ vite.config.ts.timestamp-*
 .env*
 !.env.example
 
+# Browser test results and reports
+test-results/
+playwright-report/
+
 # Build and cache output
 .turbo
 .next

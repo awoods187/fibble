@@ -21,4 +21,8 @@ export class PostgresContentSource implements ContentSource {
   listDates(): Promise<string[]> {
     return this.store.listDates();
   }
+
+  async previousDate(date: string): Promise<string | null> {
+    return isValidDateString(date) ? this.store.previousDate(date) : null;
+  }
 }

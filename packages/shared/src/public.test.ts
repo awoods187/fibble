@@ -40,6 +40,12 @@ describe('toPublicPuzzle', () => {
     expect(pub).toMatchObject({ date: puzzle.date, puzzleNumber: 1, sample: true });
   });
 
+  it('carries the previous puzzle date only when there is one', () => {
+    expect(toPublicPuzzle(puzzle, '2026-11-20').previousDate).toBe('2026-11-20');
+    expect('previousDate' in pub).toBe(false);
+    expect('previousDate' in toPublicPuzzle(puzzle, null)).toBe(false);
+  });
+
   it('omits the sample flag when the puzzle has none', () => {
     expect('sample' in toPublicPuzzle(makePuzzle())).toBe(false);
   });

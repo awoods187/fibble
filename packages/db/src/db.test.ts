@@ -48,6 +48,15 @@ describe('PuzzleStore', () => {
     await expect(new PuzzleStore(bad.sql).listDates()).rejects.toThrow(/Unexpected date/);
   });
 
+  it('finds the last published date before a day, or null', async () => {
+    const { sql, calls } = fakeSql([[{ date: '2026-11-22' }], [{ date: null }]]);
+    const store = new PuzzleStore(sql);
+    expect(await store.previousDate('2026-11-25')).toBe('2026-11-22');
+    expect(calls[0]?.text).toMatch(/max\(date\).* FROM puzzles WHERE date < \$::date$/);
+    expect(calls[0]?.values).toEqual(['2026-11-25']);
+    expect(await store.previousDate('2026-11-22')).toBeNull();
+  });
+
   it('upserts a day with the puzzle as a JSON parameter, never spliced into SQL', async () => {
     const { sql, calls } = fakeSql([[]]);
     const puzzle = JSON.parse(await readFile(SAMPLE, 'utf8'));
