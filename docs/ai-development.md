@@ -613,5 +613,11 @@ The first idea was to move an open page on at midnight. That would pull cards aw
 still playing, and cost them the streak they were finishing. So the page moves on when the player
 comes back to it, and otherwise offers the new day.
 
-Checked in headless Chrome with a simulated clock, running one script against this change and
-against `main`: 10 of 10 checks passed here, and 1 of 10 on `main`.
+One script with a simulated clock, run against this change and against `main`, passed 10 of 10
+checks here and 1 of 10 there. A separate review then found nine faults, and a second script
+reproduced all of them. The first script had only followed the expected paths. Most of the faults had
+one cause: the page decided what to do, asked the server, and acted on the old decision, even if the
+player had started a game or left by then. It now decides after the reply. The rule for which games
+to keep got simpler too: any game from yesterday whose results haven't been seen.
+
+The checks are now Playwright tests (`apps/web/e2e/days.spec.ts`).

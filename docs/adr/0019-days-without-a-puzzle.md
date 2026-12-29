@@ -16,7 +16,10 @@ missed one: puzzle numbers count calendar days, so they skip too.
   continues if the player finished that day or a later one.
 - **It's worked out from the published days when the puzzle is served,** not stored in the bank, so a
   day added or left out needs no rebuild. It's one small query, using the read access the app has.
-- **It's optional.** Without it, the browser assumes the calendar day before, as it did until now.
+- **It's optional.** Without it, the browser assumes the calendar day before, as it did until now. If
+  looking it up fails, the puzzle is served without it: a streak matters less than the game.
+- **Yesterday's game stays open on a day with no puzzle,** so it can still be finished for the
+  streak. The page says there's no Fibble only when it's loaded again.
 - **An older day finished after a newer one** counts as played, but leaves the streak alone. This can
   happen because a page left open past midnight lets a player finish yesterday's game.
 
@@ -25,4 +28,4 @@ missed one: puzzle numbers count calendar days, so they skip too.
 - `previousDate` shows which past days had no puzzle. It never says anything about future days.
 - A day published late still counts as a day with a puzzle. Someone who looked before it was there,
   and didn't come back, loses their streak.
-- A streak survives a gap of any length.
+- A streak survives a gap of any length, unless the lookup fails on the first day back.

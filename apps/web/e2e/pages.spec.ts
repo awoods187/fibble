@@ -12,6 +12,18 @@ test('an unknown address gets our 404 page, with a way back to the game', async 
   await expect(page).toHaveURL('/');
 });
 
+test('a shared link has a preview card', async ({ page, request }) => {
+  await page.goto('/');
+  const tag = (name: string) =>
+    page.locator(`meta[property="${name}"], meta[name="${name}"]`).getAttribute('content');
+  expect(await tag('og:title')).toContain('Fibble');
+  expect(await tag('og:description')).toBeTruthy();
+  expect(await tag('twitter:card')).toBe('summary_large_image');
+  const image = new URL((await tag('og:image')) ?? '');
+  const response = await request.get(image.pathname + image.search);
+  expect(response.headers()['content-type']).toBe('image/png');
+});
+
 test.describe('when the site breaks', () => {
   // One switch for the one breakable server, so only one browser can use it.
   test.skip(({ isMobile }) => isMobile, 'Runs once, on desktop');
