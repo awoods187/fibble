@@ -1,10 +1,4 @@
-import {
-  isDateArchived,
-  isDateReleased,
-  type Puzzle,
-  PuzzleSchema,
-  type Round,
-} from '@fibble/shared';
+import { isDateReleased, openDates, type Puzzle, PuzzleSchema, type Round } from '@fibble/shared';
 import { describeSensitive, findSensitive } from '../content/sensitive';
 
 /**
@@ -136,24 +130,16 @@ export function planPublish(input: PlanInput): PublishAction[] {
   return actions;
 }
 
-/** The days players can still answer, by the API's own rules: released and not yet archived. */
-export function liveDays(now: Date): string[] {
-  return [-3, -2, -1, 0, 1]
-    .map((offset) => utcDay(now, offset))
-    .filter((date) => isDateReleased(date, now) && !isDateArchived(date, now));
-}
-
 /**
- * Live days whose stored puzzle isn't the one in the bank. That includes days before today: a
- * kill switch swap made in the afternoon in the US is already on yesterday's puzzle when the
- * nightly job runs. A day that's in only one of the two isn't a difference.
+ * Days players can still open whose stored puzzle isn't the one in the bank. That includes the
+ * archive, where the kill switch works too (ADR 0022). A day that's in only one of the two isn't a difference.
  */
 export function liveDifferences({
   bank,
   stored,
   now,
 }: Pick<PlanInput, 'bank' | 'stored' | 'now'>): string[] {
-  return liveDays(now).filter((date) => {
+  return openDates(now).filter((date) => {
     const raw = bank.get(date);
     const live = stored.get(date);
     if (raw === undefined || live === undefined) return false;

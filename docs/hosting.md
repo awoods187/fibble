@@ -95,7 +95,8 @@ op read "op://Private/fibble-neon-publisher/connection string" \
   publishing the other days if:
   - today has no puzzle
   - a day players can still answer differs from the bank, usually because a kill switch swap's
-    changes haven't been merged. A day stays answerable until 12:00 UTC two days later.
+    changes haven't been merged. A day stays playable in the archive for 7 days
+    ([ADR 0022](adr/0022-archive.md)).
 
 ## Problem reports
 
@@ -217,6 +218,14 @@ a wrong key, so neither the site nor its logs will show an error.
 | `result_shared`  | Share is tapped                     | none                                       |
 | `source_opened`  | A Wikipedia article is first opened | none                                       |
 
+Archive games only send these, so they're never part of the numbers above
+([ADR 0022](adr/0022-archive.md)):
+
+| Event              | Sent when                                 | Properties besides `puzzle` and `date` |
+| ------------------ | ----------------------------------------- | -------------------------------------- |
+| `archive_started`  | An unfinished past puzzle is first opened | `newPlayer`                            |
+| `archive_finished` | Its round 5 is answered                   | `score`                                |
+
 Three more are for [alerts](#alerts), and aren't limited to one a day:
 
 | Event              | Sent when                                        | Properties                                  |
@@ -262,7 +271,8 @@ share-driven arrivals, count `day_started` where `newPlayer` is true, broken dow
 
 ## Kill switch: fixing a live round
 
-When a report is confirmed, swap that round for an approved spare in the same category
+When a report is confirmed on any puzzle that can still be played, including the last 7 days in the
+archive, swap that round for an approved spare in the same category
 ([ADR 0015](adr/0015-kill-switch.md)), or correct it and leave it up
 ([ADR 0021](adr/0021-corrections.md)). Everyone who answered it gets the point either way. Run it from
 `fibble-content`:

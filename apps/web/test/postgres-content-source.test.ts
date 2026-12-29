@@ -18,11 +18,11 @@ function fakeStore(rows: Record<string, unknown>[]) {
 }
 
 describe('PostgresContentSource', () => {
-  it('reads a day from the store and never allows the archive', async () => {
+  it('reads a day from the store and never serves closed ones', async () => {
     const puzzle = JSON.parse(await readFile(SAMPLE, 'utf8'));
     const { store } = fakeStore([{ puzzle }]);
     const source = new PostgresContentSource(store);
-    expect(source.allowArchive).toBe(false);
+    expect(source.allowClosed).toBe(false);
     expect((await source.getPuzzle('2026-11-24'))?.rounds).toHaveLength(5);
   });
 

@@ -17,7 +17,7 @@ let source: ContentSource | undefined;
  * The app's content source:
  * - `DATABASE_URL` set (production on Vercel): published days from Postgres, read-only.
  * - otherwise (local development, previews, tests): files, from `FIBBLE_CONTENT_DIR` or the
- *   sample days, with archive access so past sample days still load.
+ *   sample days, which never close.
  */
 export function chooseContentSource(
   env: Record<string, string | undefined> = process.env,

@@ -78,6 +78,24 @@ export async function leaveReveal(page: Page, round: number, found: boolean) {
   await page.getByRole('button', { name: round === 5 ? 'See results' : 'Next round' }).click();
 }
 
+/** Pick the first card in every round left to play. */
+export async function playFrom(page: Page, round: number) {
+  for (let n = round; n <= 5; n++) {
+    await expect(roundHeading(page, n)).toBeVisible();
+    await answer(page);
+    await page.getByRole('button', { name: n === 5 ? 'See results' : 'Next round' }).click();
+  }
+  await expect(page.getByRole('button', { name: 'Share' })).toBeVisible();
+}
+
+/** Answer the round on screen with its first card. */
+export async function answer(page: Page) {
+  await page.getByRole('button', { name: 'List view' }).click();
+  await page.getByRole('radio').first().check();
+  await page.getByRole('button', { name: 'Lock in' }).click();
+  await expect(page.getByRole('button', { name: /See results|Next round/ })).toBeVisible();
+}
+
 export const expectScore = (page: Page, score: number) =>
   expect(page.getByLabel(`Score: ${score} out of 5`)).toBeVisible();
 

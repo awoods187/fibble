@@ -5,6 +5,7 @@ import {
   applyResult,
   CATEGORIES,
   chooseLie,
+  formatPuzzleDate,
   type GameState,
   isFaulty,
   isFinished,
@@ -14,6 +15,7 @@ import {
   type MarkResult,
   newGame,
   nextRound,
+  openedFrom,
   type PublicPuzzle,
   reconcile,
   recordCompletion,
@@ -25,7 +27,9 @@ import {
   type Stats,
   unmarkTruth,
 } from '@fibble/shared';
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { messageActionClass } from '@/components/MessagePage';
 import { RoundProgress } from '@/components/RoundProgress';
 import { trackAnswered, trackFinished, trackStarted } from '@/lib/client/analytics';
 import { fetchPuzzle, RoundReplacedError, submitAnswer } from '@/lib/client/api';
@@ -62,15 +66,20 @@ const begin = (state: GameState, puzzle: PublicPuzzle): GameState => {
 type Screen = 'loading' | 'missing' | 'failed' | 'splash' | 'howto' | 'play';
 
 interface Props {
-  /** The server's pick for today (UTC, or a sample in development). Replaced by the local date's puzzle. */
+  /**
+   * The server's pick for today (UTC, or a sample in development), replaced by the local date's
+   * puzzle. In the archive, the puzzle to play.
+   */
   initialPuzzle: PublicPuzzle | null;
+  /** A past puzzle, which doesn't count (ADR 0022). The page stays on it past midnight. */
+  archive?: boolean;
 }
 
 /**
- * The day's game (PRD section 3, "Full user flow"). The rules live in @fibble/shared; this
+ * The day's game (PRD section 3, "Full user flow"), or one from the archive. The rules live in @fibble/shared; this
  * component only wires them to the screen, the API and localStorage.
  */
-export function Game({ initialPuzzle }: Props) {
+export function Game({ initialPuzzle, archive = false }: Props) {
   const [screen, setScreen] = useState<Screen>('loading');
   const [puzzle, setPuzzle] = useState<PublicPuzzle | null>(null);
   const [game, setGame] = useState<GameState | null>(null);
@@ -114,11 +123,13 @@ export function Game({ initialPuzzle }: Props) {
         if (!result.correct) buzz('wrong');
         if (isFinished(next)) {
           if (score(next) === ROUNDS_PER_PUZZLE) buzz('perfect');
-          const before = loadStats();
-          if (before.played === 0) saveFirstFinish(next.date);
-          const s = recordCompletion(before, next.date, score(next), previousPuzzle);
-          saveStats(s);
-          setStats(s);
+          if (!next.archive) {
+            const before = loadStats();
+            if (before.played === 0) saveFirstFinish(next.date);
+            const s = recordCompletion(before, next.date, score(next), previousPuzzle);
+            saveStats(s);
+            setStats(s);
+          }
           trackFinished(next);
         }
       } catch (e) {
@@ -142,12 +153,18 @@ export function Game({ initialPuzzle }: Props) {
     [update],
   );
 
-  // Find today's puzzle by the player's local date: a new one starts at local midnight.
+  // Find today's puzzle by the player's local date: a new one starts at local midnight. The
+  // archive's page already has its puzzle.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const local = localDateString(new Date());
-      let p = initialPuzzle?.date === local ? initialPuzzle : null;
+      // Today's puzzle counts, so it's never played as an archive one. Nor is tomorrow's, which is
+      // already out further east.
+      if (archive && initialPuzzle && initialPuzzle.date >= local) {
+        return window.location.replace('/');
+      }
+      let p = archive || initialPuzzle?.date === local ? initialPuzzle : null;
       let failed = false;
       if (!p) {
         const res = await fetchPuzzle(local).catch(() => null);
@@ -164,13 +181,16 @@ export function Game({ initialPuzzle }: Props) {
       const first = isFirstVisit();
       // Return visits skip the splash; a first visit sees it and the how-to once.
       const resumed = reconcile(saved ?? newGame(p.date, p.puzzleNumber), p.rounds);
-      const state = first ? newGame(p.date, p.puzzleNumber) : begin(resumed.state, p);
+      const state = openedFrom(
+        first ? newGame(p.date, p.puzzleNumber) : begin(resumed.state, p),
+        archive ? 'archive' : 'today',
+      );
       if (!first && resumed.restarted) setReplaced(state.current);
       setPuzzle(p);
       setStats(loadStats());
       update(state);
       setScreen(first ? 'splash' : 'play');
-      if (!first) trackStarted(p.date, false);
+      if (!first && !(archive && isFinished(state))) trackStarted(state, false);
       // A resumed round may be locked with no answer back yet: ask again.
       const r = state.rounds[state.current];
       if (r?.choice !== undefined && !r.result) void send(state, state.current, p.previousDate);
@@ -194,18 +214,18 @@ export function Game({ initialPuzzle }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [initialPuzzle, update, send]);
+  }, [initialPuzzle, archive, update, send]);
 
   // A page left open past midnight moves on to the new day.
   useEffect(() => {
-    if (!today) return;
+    if (!today || archive) return;
     return watchForNewDay({
       loadedFor: today,
       getGame: () => gameRef.current,
       setReady: setTodayReady,
       reload: () => window.location.reload(),
     });
-  }, [today]);
+  }, [today, archive]);
 
   const apply = useCallback(
     (r: MarkResult) => {
@@ -247,7 +267,7 @@ export function Game({ initialPuzzle }: Props) {
   if (screen === 'loading') {
     return (
       <p className="my-auto text-silver-500" role="status">
-        Loading today’s Fibble…
+        {archive ? 'Loading…' : 'Loading today’s Fibble…'}
       </p>
     );
   }
@@ -278,6 +298,9 @@ export function Game({ initialPuzzle }: Props) {
         <p className="text-silver-300">
           Days without a puzzle don’t break your streak. Check back soon.
         </p>
+        <Link href="/archive" className={`mt-4 self-center ${messageActionClass}`}>
+          Play a past one
+        </Link>
       </div>
     );
   }
@@ -289,7 +312,7 @@ export function Game({ initialPuzzle }: Props) {
           markHowToSeen();
           update(begin(game, puzzle));
           setScreen('play');
-          trackStarted(puzzle.date, true);
+          trackStarted(game, true);
         }}
       />
     );
@@ -314,6 +337,14 @@ export function Game({ initialPuzzle }: Props) {
       {puzzle.sample && (
         <p className="font-mono text-xs tracking-stamp text-silver-500">SAMPLE PUZZLE</p>
       )}
+      {archive && (
+        <p className="text-sm text-silver-300">
+          <Link href="/archive" className="underline underline-offset-4 hover:text-silver-100">
+            Past puzzles
+          </Link>{' '}
+          · {formatPuzzleDate(puzzle.date)}
+        </p>
+      )}
       {earlier && (
         <div role="status" className="max-w-md text-center text-sm text-silver-300">
           {earlier.results.map((r) => (
@@ -336,7 +367,14 @@ export function Game({ initialPuzzle }: Props) {
       )}
 
       {done ? (
-        <Results puzzle={puzzle} game={game} stats={stats} today={today} todayReady={todayReady} />
+        <Results
+          puzzle={puzzle}
+          game={game}
+          stats={stats}
+          today={today}
+          todayReady={todayReady}
+          archive={archive}
+        />
       ) : (
         round &&
         play && (
@@ -374,7 +412,7 @@ export function Game({ initialPuzzle }: Props) {
             {play.result ? (
               <Reveal
                 key={n}
-                date={puzzle.date}
+                game={game}
                 round={round}
                 result={play.result}
                 isLast={n === ROUNDS_PER_PUZZLE - 1}

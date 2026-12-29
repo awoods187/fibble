@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   canonical,
   canPublish,
-  liveDays,
   liveDifferences,
   parseDay,
   planPublish,
@@ -148,27 +147,12 @@ describe('live days that differ from the bank', () => {
     new Map<string, unknown>(
       await Promise.all(dates.map(async (d) => [d, await bankDay(d, edit)] as const)),
     );
-  const ALL = ['2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26'];
+  const ALL = ['2026-11-16', '2026-11-17', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26'];
 
-  it('counts a day as live for as long as players can answer it', () => {
-    expect(liveDays(NIGHT)).toEqual(['2026-11-23', '2026-11-24', '2026-11-25']);
-    // Tomorrow starts at 10:00 UTC, and the oldest day closes at 12:00.
-    expect(liveDays(new Date('2026-11-25T10:00:00Z'))).toEqual([
-      '2026-11-23',
-      '2026-11-24',
-      '2026-11-25',
-      '2026-11-26',
-    ]);
-    expect(liveDays(new Date('2026-11-25T12:00:00Z'))).toEqual([
-      '2026-11-24',
-      '2026-11-25',
-      '2026-11-26',
-    ]);
-  });
-
-  it('finds every live day that differs, including earlier ones, and no others', async () => {
+  it('finds every day still open that differs, archive included, and no others', async () => {
     const bank = await days(ALL);
     expect(liveDifferences({ bank, stored: await days(ALL, swapped), now: NIGHT })).toEqual([
+      '2026-11-17',
       '2026-11-23',
       '2026-11-24',
       '2026-11-25',

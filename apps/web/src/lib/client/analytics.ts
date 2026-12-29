@@ -14,6 +14,9 @@ import { claimEvent, loadFirstFinish } from './storage';
  * The game's anonymous counts (PRD F13, ADR 0016). Each is sent at most once a day per browser
  * and carries no player ID. Counting must never get in the way of playing, so failures are
  * ignored.
+ *
+ * An archive game is only counted as started and finished, under names of its own, so each day's
+ * numbers stay about the people who played it that day (ADR 0022).
  */
 
 /** The browser asks sites not to track: Global Privacy Control, or the older Do Not Track. */
@@ -27,7 +30,8 @@ function track(event: GameEvent, key: string = event.event): void {
   void submitEvent(event).catch(() => {});
 }
 
-export function trackStarted(date: string, newPlayer: boolean): void {
+export function trackStarted({ date, archive }: GameState, newPlayer: boolean): void {
+  if (archive) return track({ event: 'archive_started', date, newPlayer });
   track({
     event: 'day_started',
     date,
@@ -40,7 +44,7 @@ export function trackStarted(date: string, newPlayer: boolean): void {
 /** A round (0-4) got its answer. */
 export function trackAnswered(state: GameState, n: number): void {
   const result = state.rounds[n]?.result;
-  if (!result) return;
+  if (!result || state.archive) return;
   track(
     {
       event: 'round_answered',
@@ -54,6 +58,9 @@ export function trackAnswered(state: GameState, n: number): void {
 }
 
 export function trackFinished(state: GameState): void {
+  if (state.archive) {
+    return track({ event: 'archive_finished', date: state.date, score: score(state) });
+  }
   track({
     event: 'day_finished',
     date: state.date,
@@ -63,9 +70,13 @@ export function trackFinished(state: GameState): void {
   });
 }
 
-export const trackShared = (date: string) => track({ event: 'result_shared', date });
+export function trackShared({ date, archive }: GameState): void {
+  if (!archive) track({ event: 'result_shared', date });
+}
 
-export const trackSourceOpened = (date: string) => track({ event: 'source_opened', date });
+export function trackSourceOpened({ date, archive }: GameState): void {
+  if (!archive) track({ event: 'source_opened', date });
+}
 
 /**
  * The player is looking at our error page (ADR 0020). Errors that came from the server carry a

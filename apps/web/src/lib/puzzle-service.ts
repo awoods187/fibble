@@ -1,7 +1,7 @@
 import {
   AnswerRequestSchema,
   buildAnswerResult,
-  isDateArchived,
+  isDateClosed,
   isDateReleased,
   isValidDateString,
   roundFingerprint,
@@ -32,7 +32,7 @@ export async function getPlayablePuzzle(
   // whether a future puzzle exists.
   const notFound = { ok: false, status: 404, error: 'No puzzle for this date' } as const;
   if (!isDateReleased(date, now)) return notFound;
-  if (!source.allowArchive && isDateArchived(date, now)) return notFound;
+  if (!source.allowClosed && isDateClosed(date, now)) return notFound;
   const puzzle = await source.getPuzzle(date);
   return puzzle ? { ok: true, puzzle } : notFound;
 }

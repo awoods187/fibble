@@ -2,6 +2,7 @@
 
 import {
   type AnswerResult,
+  type GameState,
   type LieIndex,
   type PublicRound,
   roundFingerprint,
@@ -11,7 +12,7 @@ import { trackSourceOpened } from '@/lib/client/analytics';
 import { ReportProblem } from './ReportProblem';
 
 interface Props {
-  date: string;
+  game: GameState;
   round: PublicRound;
   result: AnswerResult;
   isLast: boolean;
@@ -23,7 +24,7 @@ interface Props {
  * true; each truth shows TRUE, a one-line expansion and its Wikipedia source. Colour is never
  * the only signal: every result also has an icon and a word.
  */
-export function Reveal({ date, round, result, isLast, onNext }: Props) {
+export function Reveal({ game, round, result, isLast, onNext }: Props) {
   const nextRef = useRef<HTMLButtonElement>(null);
   useEffect(() => nextRef.current?.focus(), []);
   const truthByIndex = new Map(result.truths.map((t) => [t.index, t]));
@@ -92,7 +93,7 @@ export function Reveal({ date, round, result, isLast, onNext }: Props) {
                       href={truth.source.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={() => trackSourceOpened(date)}
+                      onClick={() => trackSourceOpened(game)}
                       className="self-start rounded-full border border-border px-3 py-1 text-xs text-silver-300 hover:border-silver-500"
                     >
                       Read on Wikipedia: {truth.source.title} ↗
@@ -101,7 +102,7 @@ export function Reveal({ date, round, result, isLast, onNext }: Props) {
                 )
               )}
               <ReportProblem
-                date={date}
+                date={game.date}
                 round={round.round}
                 card={i as LieIndex}
                 isLie={isLie}

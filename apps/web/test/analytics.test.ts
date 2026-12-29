@@ -1,7 +1,15 @@
-import { applyResult, chooseLie, type GameState, newGame, startRound } from '@fibble/shared';
+import {
+  applyResult,
+  chooseLie,
+  type GameState,
+  newGame,
+  openedFrom,
+  startRound,
+} from '@fibble/shared';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 const DATE = '2027-01-05';
+const on = (date: string) => newGame(date, 8);
 
 function fakeStorage(broken = false) {
   const m = new Map<string, string>();
@@ -58,7 +66,7 @@ describe('client analytics', () => {
 
   it('counts a new player who came from a shared result', async () => {
     visit('?utm_source=share');
-    (await load()).trackStarted(DATE, true);
+    (await load()).trackStarted(on(DATE), true);
     expect(sent()).toEqual([
       { event: 'day_started', date: DATE, newPlayer: true, fromShare: true },
     ]);
@@ -69,7 +77,7 @@ describe('client analytics', () => {
   it('says when a returning player first finished exactly 7 days ago', async () => {
     const a = await load();
     a.saveFirstFinish('2026-12-29');
-    a.trackStarted(DATE, false);
+    a.trackStarted(on(DATE), false);
     expect(sent()).toEqual([
       { event: 'day_started', date: DATE, newPlayer: false, fromShare: false, daysSinceFirst: 7 },
     ]);
@@ -78,26 +86,26 @@ describe('client analytics', () => {
   it('leaves the day count out on other days, so visits do not stand out', async () => {
     const a = await load();
     a.saveFirstFinish('2026-12-30');
-    a.trackStarted(DATE, false);
+    a.trackStarted(on(DATE), false);
     expect(sent()).toEqual([
       { event: 'day_started', date: DATE, newPlayer: false, fromShare: false },
     ]);
   });
 
   it("still counts today once after yesterday's tab sends something", async () => {
-    (await load()).trackStarted('2027-01-06', false);
-    (await load()).trackShared(DATE);
-    (await load()).trackStarted('2027-01-06', false);
+    (await load()).trackStarted(on('2027-01-06'), false);
+    (await load()).trackShared(on(DATE));
+    (await load()).trackStarted(on('2027-01-06'), false);
     expect(sent().map((e) => e.event)).toEqual(['day_started', 'result_shared']);
   });
 
   it('sends each event once a day, even after a reload', async () => {
     const a = await load();
-    a.trackShared(DATE);
-    a.trackShared(DATE);
-    (await load()).trackShared(DATE);
+    a.trackShared(on(DATE));
+    a.trackShared(on(DATE));
+    (await load()).trackShared(on(DATE));
     expect(send).toHaveBeenCalledTimes(1);
-    a.trackShared('2027-01-06');
+    a.trackShared(on('2027-01-06'));
     expect(send).toHaveBeenCalledTimes(2);
   });
 
@@ -139,13 +147,31 @@ describe('client analytics', () => {
     ]);
   });
 
+  it('counts an archive game only as started and finished, apart from daily ones', async () => {
+    const a = await load();
+    let state = openedFrom(on(DATE), 'archive');
+    a.trackStarted(state, true);
+    for (let n = 0; n < 5; n++) {
+      state = answer(state, n, n === 2);
+      a.trackAnswered(state, n);
+    }
+    a.trackFinished(state);
+    a.trackFinished(state);
+    a.trackShared(state);
+    a.trackSourceOpened(state);
+    expect(sent()).toEqual([
+      { event: 'archive_started', date: DATE, newPlayer: true },
+      { event: 'archive_finished', date: DATE, score: 4 },
+    ]);
+  });
+
   it.each([{ globalPrivacyControl: true }, { doNotTrack: '1' }])(
     'sends nothing when the browser asks not to be tracked (%j)',
     async (nav) => {
       vi.stubGlobal('navigator', nav);
       const a = await load();
-      a.trackStarted(DATE, true);
-      a.trackSourceOpened(DATE);
+      a.trackStarted(on(DATE), true);
+      a.trackSourceOpened(on(DATE));
       a.trackErrorPage(new Error('x'));
       expect(send).not.toHaveBeenCalled();
     },
@@ -163,8 +189,8 @@ describe('client analytics', () => {
     visit('', fakeStorage(true));
     send.mockRejectedValueOnce(new TypeError('offline'));
     const a = await load();
-    expect(() => a.trackSourceOpened(DATE)).not.toThrow();
-    a.trackSourceOpened(DATE);
+    expect(() => a.trackSourceOpened(on(DATE))).not.toThrow();
+    a.trackSourceOpened(on(DATE));
     expect(send).toHaveBeenCalledTimes(1);
     send.mockRejectedValueOnce(new TypeError('offline'));
     expect(() => a.trackErrorPage(new Error('x'))).not.toThrow();

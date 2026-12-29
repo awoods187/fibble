@@ -50,6 +50,8 @@ export const GameStateSchema = z.strictObject({
   /** The round on screen, 0-4; ROUNDS_PER_PUZZLE once the results are showing. */
   current: z.int().min(0).max(ROUNDS_PER_PUZZLE),
   rounds: z.array(RoundPlaySchema).length(ROUNDS_PER_PUZZLE),
+  /** Played from the archive, so it doesn't count: no streak, score history or daily counts. */
+  archive: z.literal(true).optional(),
 });
 export type GameState = z.infer<typeof GameStateSchema>;
 
@@ -221,6 +223,20 @@ export function isLastCard(r: RoundPlay): boolean {
 }
 
 export const isFinished = (state: GameState) => state.rounds.every((r) => r.result !== undefined);
+
+/**
+ * Where an unfinished game was opened decides whether it will count (ADR 0022). A finished one
+ * has already counted, or not.
+ */
+export const openedFrom = (state: GameState, place: 'today' | 'archive'): GameState =>
+  isFinished(state) ? state : { ...state, archive: place === 'archive' ? true : undefined };
+
+/** How far a saved game got, for the list of past puzzles. */
+export function progress(state: GameState | undefined): 'new' | 'started' | 'finished' {
+  if (!state) return 'new';
+  if (isFinished(state)) return 'finished';
+  return state.rounds.some((r) => isLocked(r) || r.truths.length > 0) ? 'started' : 'new';
+}
 
 /** Whether the lie was found, per round (undefined until answered). */
 export const roundOutcomes = (state: GameState): (boolean | undefined)[] =>

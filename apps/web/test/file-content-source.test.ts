@@ -28,8 +28,14 @@ describe('FileContentSource', () => {
     expect(await exampleSource().getPuzzle('../package')).toBeNull();
   });
 
-  it('exposes its archive setting', () => {
-    expect(new FileContentSource('/nowhere', false).allowArchive).toBe(false);
+  it('knows the numbers of the days it has', async () => {
+    expect(await exampleSource().puzzleNumbers(['2026-11-25', '2030-01-01'])).toEqual(
+      new Map([['2026-11-25', 2]]),
+    );
+  });
+
+  it('says whether closed days are still served', () => {
+    expect(new FileContentSource('/nowhere', false).allowClosed).toBe(false);
   });
 });
 

@@ -237,6 +237,15 @@ describe('corrections (ADR 0021)', () => {
     expect(loadStats()).toEqual(emptyStats());
   });
 
+  it('fixes an archive game without touching the score history, which it was never in', async () => {
+    const history = recordCompletion(emptyStats(), '2026-11-24', 4);
+    saveStats(history);
+    saveGame({ ...finished, archive: true });
+    saveCorrections(DATE, await findCorrections(finished, corrected({ fingerprint, note })));
+    expect(loadGame(DATE)?.rounds[0]!.result?.correction).toBe(note);
+    expect(loadStats()).toEqual(history);
+  });
+
   it('looks at the last puzzle only if it was finished and can still be opened', async () => {
     const asked = reply(async () => new Response('{}', { status: 404 }));
     expect(await findEarlierCorrections(DATE)).toBeUndefined();

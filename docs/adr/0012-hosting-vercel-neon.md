@@ -27,7 +27,7 @@ published_at, updated_at)`, in `packages/db/migrations/0001_puzzles.sql`.
   licence, no dependencies. `packages/db` wraps it in a small `PuzzleStore`, which
   re-validates every day read against the shared schema and passes every value as a bind
   parameter.
-- **The app** uses `PostgresContentSource` whenever `DATABASE_URL` is set, with no archive.
+- **The app** uses `PostgresContentSource` whenever `DATABASE_URL` is set.
   Otherwise it reads files, so local development, previews and tests need no database.
 - **Publishing:** `pnpm publish-days` plans today through today + 3 (UTC). Every day is
   checked: schema, date, no samples, banned topics. **Any invalid day stops the run before

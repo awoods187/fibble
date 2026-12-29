@@ -22,11 +22,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { connect, PuzzleStore, readSecret } from '@fibble/db';
+import { openDates } from '@fibble/shared';
 import { z } from 'zod';
 import {
   canPublish,
   DEFAULT_PUBLISH_DAYS,
-  liveDays,
   parseDay,
   planPublish,
   publishProblems,
@@ -60,7 +60,7 @@ const bankDir = resolve(base, args.bank);
 const window = Array.from({ length: args.days }, (_, i) => utcDay(now, i));
 
 // Read only the days to publish, and the live ones to compare.
-const dates = [...new Set([...liveDays(now), ...window])];
+const dates = [...new Set([...openDates(now), ...window])];
 const files = new Set(await readdir(bankDir));
 const bank = new Map<string, unknown>();
 for (const date of dates) {

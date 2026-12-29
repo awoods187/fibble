@@ -50,7 +50,14 @@ export default function AboutPage() {
           On a computer, all three cards show at once: keys 1–3 pick a card, T marks it true, L
           marks it the lie. A list view works everywhere.
         </p>
-        <p>A new Fibble starts at midnight where you are.</p>
+        <p>
+          A new Fibble starts at midnight where you are. If you missed a day, you can still play
+          recent ones from{' '}
+          <Link className={link} href="/archive">
+            Past puzzles
+          </Link>
+          . They don’t count towards your streak or score history.
+        </p>
       </Section>
 
       <Section title="Where the facts come from">
@@ -113,7 +120,7 @@ export default function AboutPage() {
           logs.
         </p>
         <p>
-          We count how the game is going: days started and finished, scores, which rounds fooled
+          We count how the game is going: games started and finished, scores, which rounds fooled
           people, how long they took, shares, and whether a source was opened. Each count is sent
           without your IP address, your browser’s details or any ID. To see whether people come
           back, your browser also says when it’s your first finished Fibble, and when that was

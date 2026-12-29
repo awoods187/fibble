@@ -727,3 +727,16 @@ from waiting for the server before showing a game that was already saved: the pa
 "Loading", reload itself, or count a correction twice with two tabs open. The fourth was a false fact
 still listed under "Today you learned" when its note couldn't be loaded. Each now has a browser test that
 was seen to fail first.
+
+## Session 14 (2026-12-29): The archive
+
+New puzzles are paused, and the last one is for January 2. Andy asked how a 7-day archive would work,
+then for it to be built, with the first five puzzles kept open for now
+([ADR 0022](adr/0022-archive.md)). Two things came out of the work:
+
+- **"It doesn't count" had to reach further than streaks.** Yesterday's correction feature moves a
+  finished day to its new score, so an archive game would have changed a history it was never in. The
+  saved game now says whether it counted.
+- **A test can pass for the wrong reason.** Claude broke two guards on purpose to see the browser tests
+  fail. One didn't: without its guard, the page reloaded onto the same puzzle, which looked right. The
+  test now checks what the page asks the server for.

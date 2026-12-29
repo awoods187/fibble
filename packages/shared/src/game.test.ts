@@ -18,6 +18,8 @@ import {
   newCorrection,
   newGame,
   nextRound,
+  openedFrom,
+  progress,
   previousDate,
   reconcile,
   recordCompletion,
@@ -126,6 +128,33 @@ describe('round mechanics', () => {
     expect(score(s)).toBe(3);
     expect(roundOutcomes(s)).toEqual([true, false, true, false, true]);
     expect(roundTimes(s)).toEqual([4000, 4000, 4000, 4000, 4000]);
+  });
+});
+
+describe('archive games (ADR 0022)', () => {
+  const game = newGame('2026-11-24', 1);
+  const finished = {
+    ...game,
+    rounds: game.rounds.map((r, i) => ({ ...r, result: result(i + 1, 0, 0) })),
+  };
+
+  it('decides whether an unfinished game counts by where it was last opened', () => {
+    const past = openedFrom(game, 'archive');
+    expect(past.archive).toBe(true);
+    expect(GameStateSchema.parse(past)).toEqual(past);
+    expect(openedFrom(past, 'today').archive).toBeUndefined();
+  });
+
+  it('never changes that for a finished game', () => {
+    expect(openedFrom(finished, 'archive').archive).toBeUndefined();
+    const past = { ...finished, archive: true as const };
+    expect(openedFrom(past, 'today').archive).toBe(true);
+  });
+
+  it('says how far a game got', () => {
+    const marked = markTruth(game, 0, 1);
+    expect(marked.ok && progress(marked.state)).toBe('started');
+    expect([undefined, game, finished].map(progress)).toEqual(['new', 'new', 'finished']);
   });
 });
 

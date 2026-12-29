@@ -90,8 +90,10 @@ describe('handleGetPuzzle date gate', () => {
     expect(at.status).toBe(200);
   });
 
-  it('refuses dates more than 1 day old when archive access is off', async () => {
-    const res = await handleGetPuzzle(source, '2026-11-24', new Date('2026-11-26T12:00:00Z'));
-    expect(res.status).toBe(404);
+  it('serves a puzzle for 7 days after its own, then refuses it', async () => {
+    const at = async (time: string) =>
+      (await handleGetPuzzle(source, '2026-11-24', new Date(time))).status;
+    expect(await at('2026-12-02T11:59:59.999Z')).toBe(200);
+    expect(await at('2026-12-02T12:00:00.000Z')).toBe(404);
   });
 });

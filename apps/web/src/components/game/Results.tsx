@@ -17,10 +17,13 @@ import {
   type Stats,
   wasReplaced,
 } from '@fibble/shared';
+import Link from 'next/link';
 import { useState } from 'react';
 import { trackShared, trackSourceOpened } from '@/lib/client/analytics';
 import { Countdown } from './Countdown';
 import { HapticsToggle } from './HapticsToggle';
+import { PastPuzzles, pastPuzzlesClass } from './PastPuzzles';
+import { PlayerStats } from './PlayerStats';
 import { TodayReady } from './TodayReady';
 
 interface Props {
@@ -30,13 +33,16 @@ interface Props {
   today: string;
   /** A newer puzzle came out while this page was open. */
   todayReady: boolean;
+  /** Opened from the archive, where nothing is about today or the streak. */
+  archive: boolean;
 }
 
 /**
  * Results (PRD section 3 and F6–F9): score, the per-round grid, time, streaks and the
- * histogram, the day's ten true facts ("Today you learned"), Share, and the countdown.
+ * histogram, the day's ten true facts ("Today you learned"), Share, and the countdown. In the
+ * archive, no streaks, histogram or countdown.
  */
-export function Results({ puzzle, game, stats, today, todayReady }: Props) {
+export function Results({ puzzle, game, stats, today, todayReady, archive }: Props) {
   const total = score(game);
   const outcomes = roundOutcomes(game);
   const times = roundTimes(game);
@@ -45,17 +51,16 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
   const shareText = buildShareText({
     puzzleNumber: puzzle.puzzleNumber,
     rounds: outcomes.map(Boolean),
-    streak,
+    streak: archive ? undefined : streak,
     link: shareLink(window.location.host),
   });
-  const maxBar = Math.max(1, ...stats.histogram);
   const corrections = game.rounds.flatMap((r, i) =>
     r.result?.correction === undefined ? [] : [{ round: i + 1, note: r.result.correction }],
   );
   const totalTime = times.reduce<number>((a, t) => a + (t ?? 0), 0);
 
   async function share() {
-    trackShared(puzzle.date);
+    trackShared(game);
     try {
       if (navigator.share) {
         await navigator.share({ text: shareText });
@@ -146,44 +151,32 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
             {shareText}
           </pre>
         )}
-        {todayReady ? <TodayReady /> : <Countdown />}
+        {archive ? (
+          <>
+            {game.archive && (
+              <p className="text-center text-sm text-silver-300">
+                Past puzzles don’t count towards your streak or score history.
+              </p>
+            )}
+            <PastPuzzles label="More past puzzles" />
+            <Link href="/" className={pastPuzzlesClass}>
+              Today’s Fibble
+            </Link>
+          </>
+        ) : (
+          <>
+            {todayReady ? <TodayReady /> : <Countdown />}
+            <PastPuzzles label="Play past puzzles" />
+          </>
+        )}
         <HapticsToggle />
       </div>
 
-      <dl className="grid w-full grid-cols-4 gap-2 text-center">
-        {[
-          ['Played', stats.played],
-          ['Streak', streak],
-          ['Best streak', stats.maxStreak],
-          ['Perfect days', stats.perfectDays],
-        ].map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-border bg-surface p-3">
-            <dd className="font-display text-2xl font-semibold text-silver-100">{value}</dd>
-            <dt className="text-xs text-silver-500">{label}</dt>
-          </div>
-        ))}
-      </dl>
-
-      <figure className="w-full" aria-label="Score history">
-        <figcaption className="mb-2 text-sm text-silver-300">Score history</figcaption>
-        <ol className="flex flex-col gap-1">
-          {stats.histogram.map((n, s) => (
-            <li key={s} className="flex items-center gap-2 text-xs">
-              <span className="w-8 text-right font-mono text-silver-500">{s}/5</span>
-              <span
-                className={`h-5 rounded-sm px-1.5 text-right leading-5 ${s === total ? 'bg-silver-300 text-bg' : 'bg-surface-raised text-silver-300'}`}
-                style={{ width: `${Math.max(8, (n / maxBar) * 100)}%` }}
-              >
-                {n}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </figure>
+      {!archive && <PlayerStats stats={stats} streak={streak} total={total} />}
 
       <section aria-labelledby="tyl-title" className="w-full">
         <h3 id="tyl-title" className="mb-3 text-sm text-silver-300">
-          Today you learned
+          {archive ? 'What you learned' : 'Today you learned'}
         </h3>
         <ul className="flex flex-col gap-3">
           {puzzle.rounds.flatMap((r, ri) => {
@@ -201,7 +194,7 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
                   href={t.source.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => trackSourceOpened(puzzle.date)}
+                  onClick={() => trackSourceOpened(game)}
                   className="mt-2 inline-block text-xs text-silver-300 underline underline-offset-4"
                 >
                   Wikipedia: {t.source.title} ↗

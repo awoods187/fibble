@@ -41,6 +41,7 @@ export async function findCorrections(
 
 /**
  * Put corrections in the saved game, and move its day to the new score if it was already counted.
+ * An archive game never is.
  * It works on what is saved now, not on a copy read earlier: another tab may have played on, or
  * saved these corrections already.
  */
@@ -50,7 +51,9 @@ export function saveCorrections(date: string, results: AnswerResult[]): void {
   const after = applyCorrections(before, results);
   if (after === before) return;
   saveGame(after);
-  if (isFinished(before)) saveStats(rescoreDay(loadStats(), score(before), score(after)));
+  if (isFinished(before) && !before.archive) {
+    saveStats(rescoreDay(loadStats(), score(before), score(after)));
+  }
 }
 
 export interface EarlierCorrections {

@@ -23,7 +23,8 @@ also means loading PostHog's script and opening our Content-Security-Policy to i
 - **Each event is sent at most once a day per browser.** Counting events therefore counts players,
   with no ID.
 - **Five events:** `day_started`, `round_answered`, `day_finished`, `result_shared` and
-  `source_opened`. A strict schema (`GameEventSchema`) allows only their listed fields.
+  `source_opened`. A strict schema (`GameEventSchema`) allows only their listed fields. Archive games
+  have two of their own ([ADR 0022](0022-archive.md)).
 - **Events go to our own `POST /api/event`,** which uses the same date gate as every other route
   and then calls PostHog's capture API. Browsers never contact PostHog, and the player's IP
   address and user agent aren't passed on. No new dependency, and the CSP is unchanged.

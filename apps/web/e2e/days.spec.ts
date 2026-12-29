@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, openGame, roundHeading, test } from './fixtures';
+import { answer, expect, openGame, playFrom, roundHeading, test } from './fixtures';
 
 /**
  * Pages left open into another day, and days with no puzzle (ADR 0019). openGame starts at noon on
@@ -38,22 +38,6 @@ async function comeBackAt(page: Page, time: string) {
   await setVisibility(page, 'hidden');
   await page.clock.setSystemTime(time);
   await setVisibility(page, 'visible');
-}
-
-/** Pick the first card in every round left to play. */
-async function playFrom(page: Page, round: number) {
-  for (let n = round; n <= 5; n++) {
-    await expect(roundHeading(page, n)).toBeVisible();
-    await answer(page);
-    await page.getByRole('button', { name: n === 5 ? 'See results' : 'Next round' }).click();
-  }
-  await expect(page.getByText('Today you learned')).toBeVisible();
-}
-async function answer(page: Page) {
-  await page.getByRole('button', { name: 'List view' }).click();
-  await page.getByRole('radio').first().check();
-  await page.getByRole('button', { name: 'Lock in' }).click();
-  await expect(page.getByRole('button', { name: /See results|Next round/ })).toBeVisible();
 }
 
 const noPuzzleOn = (page: Page, date: string) =>
