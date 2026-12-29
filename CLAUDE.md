@@ -9,7 +9,7 @@ the fib. Truths are reworded from Wikipedia; lies are written by an LLM, verifie
 model, and approved by a human. The product requirements live in `docs/PRD.md`, which is
 **git-ignored and local only**. Ask Andy for a copy if it's missing; never commit it.
 
-Status: live in private launch (Fibble #1 is 2026-12-29). See `docs/STATUS.md`. The pipeline (stages 1 to 7) and the database are built; the game
+Status: live in private launch (Fibble #1 is 2026-12-29). See `docs/STATUS.local.md` (rule 14). The pipeline (stages 1 to 7) and the database are built; the game
 plays a full day by swipe, tap, keys and list view, with motion and haptics, and installs as a PWA. Players can report a problem on any revealed card. Anonymous counts go to
 PostHog through `/api/event` (ADR 0016). Global stats are not built.
 
@@ -57,7 +57,7 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
 | `tools/security/`    | `check:secrets` scanner and repo guard tests (see `docs/security.md`)                                                                                               |
 | `tools/icons/`       | `render-icons.mjs`: renders `apps/web/public/icons/icon.svg` to the PNG app icons with local Chrome. `preview.html`: the link preview card, with its render command |
 | `content-example/`   | Three sample days, `"sample": true`                                                                                                                                 |
-| `docs/`              | `architecture.md`, `adr/`, `ai-development.md` (and the local-only `PRD.md`)                                                                                        |
+| `docs/`              | `architecture.md`, `adr/`, `ai-development.md` (and the local-only `PRD.md` and `STATUS.local.md`)                                                                  |
 
 ## Rules
 
@@ -106,6 +106,9 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
     `Budget`; tests use a fake client and never call the API. Paid commands take `--budget`
     and support `--dry-run`. Ask before a real run, and run it from `fibble-content`: its
     output is unreleased puzzle material, so only numbers go in public PRs and logs.
-14. **Keep `docs/STATUS.md` current.** It's the one place that says where the project is:
+14. **Keep `docs/STATUS.local.md` current.** It's the one place that says where the project is:
     phase, stages built, latest measurements, open problems, roadmap, and what's waiting on
-    Andy. Update it in every PR that changes any of those. Numbers only, never real content.
+    Andy. It's **git-ignored and local only**: edit it directly whenever any of those change, and
+    never commit it. There is one copy, in the main checkout (the first line of
+    `git worktree list`), so from another worktree edit that one. Still numbers only, never real
+    content.
