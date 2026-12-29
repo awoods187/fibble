@@ -65,8 +65,9 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
    or CI/Vercel secrets. `.env.example` holds variable names only. Claude needs no key: use
    `ant auth login` locally; CI uses workload identity federation (ADR 0005).
 2. **Never commit real puzzles.** Real and future puzzle data belongs in the private
-   `fibble-content` repo. Only `content-example/` (marked `"sample": true`) is public;
-   `content/` is git-ignored as a safety net.
+   `fibble-content` repo. Only `content-example/` (marked `"sample": true`) is public. As a safety
+   net, `bank/`, `spares/` and `review-log/` are git-ignored everywhere, and `content/` at the root;
+   a test in `tools/security` fails on puzzle content in any other JSON or JSONL file.
 3. **The Zod schema is the source of truth.** Types are `z.infer`'d from
    `packages/shared/src/schema.ts`. Don't hand-write parallel interfaces; change the schema
    and let the compiler find every caller.

@@ -639,3 +639,15 @@ player had started a game or left by then. It now decides after the reply. The r
 to keep got simpler too: any game from yesterday whose results haven't been seen.
 
 The checks are now Playwright tests (`apps/web/e2e/days.spec.ts`).
+
+### Follow-up: harder to commit a key or a real puzzle
+
+A code audit found that the folders holding upcoming answers weren't git-ignored here, that no test
+would notice a real puzzle, and that the secret scanner missed 6 of 9 fake keys. All three are fixed
+(`tools/security`).
+
+- **Cached tests can lie.** Turborepo replayed an old pass after a file was added elsewhere, and even
+  in a new worktree. This package's tests are no longer cached.
+- **Most of the work was avoiding false alarms,** because the private repo's commits run the same
+  scanner. Each kind of harmless value has a test, and both repos were scanned before the PR.
+- **The scanner caught its author:** one new test spelled out a fake key instead of building it.
