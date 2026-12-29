@@ -254,6 +254,9 @@ export const GameEventSchema = z.discriminatedUnion('event', [
   }),
 ]);
 
+/** GET /api/corrections: the open days on which a mistake was found (ADR 0021). */
+export const CorrectedDatesSchema = z.strictObject({ dates: z.array(PuzzleDateSchema) });
+
 /**
  * A player saw our error page (ADR 0020). It has no date, because the puzzle may be what failed.
  * `cause` says whether our server failed or the page crashed in the browser.

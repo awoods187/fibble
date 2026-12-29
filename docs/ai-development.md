@@ -740,3 +740,16 @@ then for it to be built, with the first five puzzles kept open for now
 - **A test can pass for the wrong reason.** Claude broke two guards on purpose to see the browser tests
   fail. One didn't: without its guard, the page reloaded onto the same puzzle, which looked right. The
   test now checks what the page asks the server for.
+
+A code review found six more faults, again all missed by the tests. Four came from things that were safe
+only because a puzzle used to close after a day and a half:
+
+- **A daily game finished several days late counted for the streak.** The server used to refuse it.
+- **Corrections only reached the last puzzle.** Older ones couldn't be corrected before.
+- **An answer still being checked could overwrite a finished game** if the player left and came back.
+  There used to be hardly any way to leave a game half way.
+- **A puzzle that closed while open** told the player to check their connection.
+
+The other two were in the new pages: an archive score could look like a daily one, and the list went
+stale in an app left open. Each now has a browser test that was seen to fail first. **The lesson is to
+look for what relied on an old limit when removing it.**

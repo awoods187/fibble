@@ -1,5 +1,6 @@
+import { roundFingerprint } from '@fibble/shared';
 import { describe, expect, it } from 'vitest';
-import { getArchiveDays, getArchivePuzzle } from '@/lib/archive';
+import { getArchiveDays, getArchivePuzzle, handleCorrections } from '@/lib/archive';
 import { allKeys, exampleSource, FORBIDDEN_KEYS, productionLikeSource } from './helpers';
 
 const NOON = new Date('2026-11-25T12:00:00Z');
@@ -47,5 +48,34 @@ describe('getArchivePuzzle', () => {
     ['is not a date', '../2026-11-24', '2026-11-25T12:00:00Z'],
   ])('gives nothing for a day that %s', async (_why, date, time) => {
     expect(await getArchivePuzzle(productionLikeSource(), date, new Date(time))).toBeNull();
+  });
+});
+
+describe('GET /api/corrections', () => {
+  /** The sample days, all with a correction to round 1. */
+  const corrected = async () => {
+    const source = productionLikeSource();
+    const getPuzzle = source.getPuzzle.bind(source);
+    source.getPuzzle = async (date) => {
+      const puzzle = await getPuzzle(date);
+      const [first, ...rest] = puzzle?.rounds ?? [];
+      if (!puzzle || !first) return null;
+      const corrections = [{ fingerprint: roundFingerprint(first), note: 'Card 1 was the lie.' }];
+      return { ...puzzle, rounds: [{ ...first, corrections }, ...rest] };
+    };
+    return source;
+  };
+
+  it('names the open days with a mistake, and never what it was', async () => {
+    const early = new Date('2026-11-25T09:00:00Z');
+    const res = await handleCorrections(await corrected(), early);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    // The 26th is corrected too, but nobody may know there is a puzzle for it yet.
+    expect(await res.json()).toEqual({ dates: ['2026-11-24', '2026-11-25'] });
+  });
+
+  it('is empty when nothing was wrong', async () => {
+    const res = await handleCorrections(productionLikeSource(), NOON);
+    expect(await res.json()).toEqual({ dates: [] });
   });
 });

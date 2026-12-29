@@ -33,7 +33,7 @@ interface Props {
   today: string;
   /** A newer puzzle came out while this page was open. */
   todayReady: boolean;
-  /** Opened from the archive, where nothing is about today or the streak. */
+  /** Opened from the archive. */
   archive: boolean;
 }
 
@@ -43,6 +43,8 @@ interface Props {
  * archive, no streaks, histogram or countdown.
  */
 export function Results({ puzzle, game, stats, today, todayReady, archive }: Props) {
+  /** Nothing here about streaks: opened from the archive, or it didn't count. */
+  const past = archive || game.archive === true;
   const total = score(game);
   const outcomes = roundOutcomes(game);
   const times = roundTimes(game);
@@ -51,7 +53,7 @@ export function Results({ puzzle, game, stats, today, todayReady, archive }: Pro
   const shareText = buildShareText({
     puzzleNumber: puzzle.puzzleNumber,
     rounds: outcomes.map(Boolean),
-    streak: archive ? undefined : streak,
+    streak: past ? undefined : streak,
     link: shareLink(window.location.host),
   });
   const corrections = game.rounds.flatMap((r, i) =>
@@ -151,32 +153,26 @@ export function Results({ puzzle, game, stats, today, todayReady, archive }: Pro
             {shareText}
           </pre>
         )}
-        {archive ? (
-          <>
-            {game.archive && (
-              <p className="text-center text-sm text-silver-300">
-                Past puzzles don’t count towards your streak or score history.
-              </p>
-            )}
-            <PastPuzzles label="More past puzzles" />
-            <Link href="/" className={pastPuzzlesClass}>
-              Today’s Fibble
-            </Link>
-          </>
-        ) : (
-          <>
-            {todayReady ? <TodayReady /> : <Countdown />}
-            <PastPuzzles label="Play past puzzles" />
-          </>
+        {game.archive && (
+          <p className="text-center text-sm text-silver-300">
+            Past puzzles don’t count towards your streak or score history.
+          </p>
+        )}
+        {!archive && (todayReady ? <TodayReady /> : <Countdown />)}
+        <PastPuzzles label={archive ? 'More past puzzles' : 'Play past puzzles'} />
+        {archive && (
+          <Link href="/" className={pastPuzzlesClass}>
+            Today’s Fibble
+          </Link>
         )}
         <HapticsToggle />
       </div>
 
-      {!archive && <PlayerStats stats={stats} streak={streak} total={total} />}
+      {!past && <PlayerStats stats={stats} streak={streak} total={total} />}
 
       <section aria-labelledby="tyl-title" className="w-full">
         <h3 id="tyl-title" className="mb-3 text-sm text-silver-300">
-          {archive ? 'What you learned' : 'Today you learned'}
+          {past ? 'What you learned' : 'Today you learned'}
         </h3>
         <ul className="flex flex-col gap-3">
           {puzzle.rounds.flatMap((r, ri) => {

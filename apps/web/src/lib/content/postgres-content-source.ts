@@ -29,4 +29,7 @@ export class PostgresContentSource implements ContentSource {
   puzzleNumbers(dates: string[]): Promise<Map<string, number>> {
     return this.store.puzzleNumbers(dates);
   }
+  correctedDates(dates: string[]): Promise<string[]> {
+    return this.store.correctedDates(dates);
+  }
 }

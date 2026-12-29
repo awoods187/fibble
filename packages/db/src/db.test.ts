@@ -56,6 +56,13 @@ describe('PuzzleStore', () => {
     expect(calls[0]?.values).toEqual([dates]);
   });
 
+  it('finds which days have had a round corrected', async () => {
+    const { sql, calls } = fakeSql([[{ date: '2026-11-24' }]]);
+    const dates = ['2026-11-24', '2026-11-25'];
+    expect(await new PuzzleStore(sql).correctedDates(dates)).toEqual(['2026-11-24']);
+    expect(calls[0]?.values).toEqual([dates]);
+  });
+
   it('finds the last published date before a day, or null', async () => {
     const { sql, calls } = fakeSql([[{ date: '2026-11-22' }], [{ date: null }]]);
     const store = new PuzzleStore(sql);

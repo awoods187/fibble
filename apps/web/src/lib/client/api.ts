@@ -1,6 +1,7 @@
 import {
   type AnswerResult,
   AnswerResultSchema,
+  CorrectedDatesSchema,
   type ErrorPageEvent,
   type GameEvent,
   type LieIndex,
@@ -41,6 +42,19 @@ export async function hasPuzzle(date: string): Promise<boolean | undefined> {
   }
 }
 
+/** The open days on which a mistake was found (ADR 0021). Throws if the server didn't say. */
+export async function fetchCorrectedDates(): Promise<string[]> {
+  const res = await fetch('/api/corrections', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Couldn't look for corrections (HTTP ${res.status})`);
+  return CorrectedDatesSchema.parse(await res.json()).dates;
+}
+
+/** The puzzle can't be played any more: it closed while it was open here (ADR 0022). */
+export class PuzzleClosedError extends Error {}
+
 /** The round was replaced since this page loaded it (ADR 0015): fetch the puzzle again. */
 export class RoundReplacedError extends Error {}
 
@@ -59,6 +73,7 @@ export async function submitAnswer(
     ...(timeout === undefined ? {} : { signal: AbortSignal.timeout(timeout) }),
   });
   if (res.status === 409) throw new RoundReplacedError('This round was replaced');
+  if (res.status === 404) throw new PuzzleClosedError('This puzzle has closed');
   if (!res.ok) throw new Error(`The answer couldn't be checked (HTTP ${res.status})`);
   return AnswerResultSchema.parse(await res.json());
 }

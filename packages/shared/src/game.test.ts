@@ -251,7 +251,7 @@ describe('dayChange: a page left open past midnight', () => {
     expect(dayChange(results, '2026-11-26', back)).toBe('reload');
     expect(dayChange(welcome, '2026-11-26', back)).toBe('reload');
     expect(dayChange(shown, '2026-11-26', back)).toBe('offer');
-    // Two days on, the server no longer checks its answers.
+    // Two days on, it no longer counts.
     expect(dayChange(shown, '2026-11-27', back)).toBe('reload');
   });
 

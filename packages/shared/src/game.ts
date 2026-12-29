@@ -338,7 +338,7 @@ export function displayedStreak(stats: Stats, today: string): number {
  * - `reload`: load the page again, to show today.
  * - `offer`: say today's puzzle is ready, but leave the screen alone. Either the player is looking
  *   at it, or they came back to yesterday's game before its results. That still counts for their
- *   streak, so moving on is up to them. Any older and the server no longer checks its answers.
+ *   streak, so moving on is up to them. Any older and it no longer counts (ADR 0022).
  */
 export function dayChange(
   state: GameState,

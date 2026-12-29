@@ -1,5 +1,15 @@
 import type { Page } from '@playwright/test';
-import { answer, expect, openGame, playFrom, recordEvents, roundHeading, test } from './fixtures';
+import {
+  answer,
+  comeBackAt,
+  expect,
+  hold,
+  openGame,
+  playFrom,
+  recordEvents,
+  roundHeading,
+  test,
+} from './fixtures';
 
 /**
  * Past puzzles (ADR 0022). openGame starts at noon on 2026-11-25, Fibble #2 of the samples, so #1
@@ -103,4 +113,82 @@ test('before there is a past puzzle, the list says when there will be', async ({
   await page.clock.setSystemTime('2026-11-24T17:00:00Z');
   await page.goto('/archive');
   await expect(page.getByText('None yet.')).toBeVisible();
+});
+
+test('the daily page never shows an archive game as one that counted', async ({ page }) => {
+  await openGame(page);
+  await page.goto('/archive/2026-11-24');
+  await playFrom(page, 1);
+  // A flight west: the puzzle that was yesterday's is now today's.
+  await page.clock.setSystemTime('2026-11-24T17:00:00Z');
+  await page.goto('/');
+  await expect(page.getByText('#1', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Share' })).toBeVisible();
+  await expect(page.getByText('Past puzzles don’t count towards your streak')).toBeVisible();
+  await expect(page.getByText('Score history', { exact: true })).toBeHidden();
+});
+
+test('a list left open catches up when the player comes back', async ({ page }) => {
+  await openGame(page);
+  await page.goto('/archive');
+  await expect(page.getByRole('listitem')).toHaveCount(1);
+  await comeBackAt(page, '2026-11-26T13:00:00Z');
+  await expect(page.getByRole('listitem')).toHaveCount(2);
+  await expect(pastPuzzle(page, 2)).toBeVisible();
+});
+
+/** Lock in the first card without waiting for the answer. */
+async function lockIn(page: Page) {
+  await page.getByRole('button', { name: 'List view' }).click();
+  await page.getByRole('radio').first().check();
+  await page.getByRole('button', { name: 'Lock in' }).click();
+  await expect(page.getByText('Checking…')).toBeVisible();
+}
+
+test('an answer still being checked is not lost by going to the list', async ({ page }) => {
+  await openGame(page);
+  await page.goto('/archive/2026-11-24');
+  for (let round = 1; round <= 4; round++) {
+    await answer(page);
+    await page.getByRole('button', { name: 'Next round' }).click();
+  }
+  const release = await hold(page, 5);
+  await lockIn(page);
+  await page.getByRole('link', { name: 'Past puzzles' }).click();
+  await expect(pastPuzzle(page, 1)).toContainText('In progress');
+  release();
+  await expect(pastPuzzle(page, 1)).toContainText(/\d\/5/);
+});
+
+test('a slow answer never undoes what was played since', async ({ page }) => {
+  await openGame(page);
+  await page.goto('/archive/2026-11-24');
+  const release = await hold(page, 1, 1);
+  await lockIn(page);
+  await page.getByRole('link', { name: 'Past puzzles' }).click();
+  // Opening it again asks again, and this time the answer comes.
+  await pastPuzzle(page, 1).click();
+  await page.getByRole('button', { name: 'Next round' }).click();
+  await playFrom(page, 2);
+  const late = page.waitForResponse('**/round/1/answer');
+  release();
+  await (await late).finished();
+  await page.getByRole('link', { name: 'More past puzzles' }).click();
+  await expect(pastPuzzle(page, 1)).toContainText(/\d\/5/);
+  await page.reload();
+  await expect(pastPuzzle(page, 1)).toContainText(/\d\/5/);
+});
+
+test('a puzzle that closes while it is open says so', async ({ page }) => {
+  await openGame(page);
+  await page.goto('/archive/2026-11-24');
+  await expect(roundHeading(page, 1)).toBeVisible();
+  await page.route('**/round/1/answer', (r) => r.fulfill({ status: 404, json: {} }));
+  await page.getByRole('button', { name: 'List view' }).click();
+  await page.getByRole('radio').first().check();
+  await page.getByRole('button', { name: 'Lock in' }).click();
+  await expect(page.getByText('This puzzle has closed')).toBeVisible();
+  await expect(page.getByText('Check your connection')).toBeHidden();
+  await page.getByRole('link', { name: 'Play another past puzzle' }).click();
+  await expect(page.getByRole('heading', { name: 'Past puzzles' })).toBeVisible();
 });

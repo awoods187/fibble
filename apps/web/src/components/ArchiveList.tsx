@@ -9,9 +9,10 @@ import {
   score,
 } from '@fibble/shared';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { ArchiveDay } from '@/lib/archive';
-import { loadGame } from '@/lib/client/storage';
+import { GAME_SAVED, loadGame } from '@/lib/client/storage';
 
 type Row = ArchiveDay & { game: GameState | undefined };
 
@@ -24,6 +25,7 @@ function status(game: GameState | undefined): string {
 /** The days before the player's own today, with their score on each from this browser. */
 export function ArchiveList({ days }: { days: ArchiveDay[] }) {
   const [rows, setRows] = useState<Row[] | null>(null);
+  const router = useRouter();
   // Only the browser knows the player's date and saved games.
   useEffect(() => {
     const read = () => {
@@ -31,8 +33,28 @@ export function ArchiveList({ days }: { days: ArchiveDay[] }) {
       const past = days.filter((d) => d.date < today);
       setRows(past.map((d) => ({ ...d, game: loadGame(d.date) })));
     };
+    // An installed app can sit in memory for days, so ask again which ones are open.
+    const onReturn = () => {
+      if (document.visibilityState !== 'visible') return;
+      read();
+      router.refresh();
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) onReturn();
+    };
     read();
-  }, [days]);
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('pageshow', onPageShow);
+    // Saved by another tab, or by the game just left.
+    window.addEventListener('storage', read);
+    window.addEventListener(GAME_SAVED, read);
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('storage', read);
+      window.removeEventListener(GAME_SAVED, read);
+    };
+  }, [days, router]);
 
   if (!rows) {
     return (

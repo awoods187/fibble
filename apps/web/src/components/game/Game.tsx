@@ -5,6 +5,7 @@ import {
   applyResult,
   CATEGORIES,
   chooseLie,
+  daysBetween,
   formatPuzzleDate,
   type GameState,
   isFaulty,
@@ -32,7 +33,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { messageActionClass } from '@/components/MessagePage';
 import { RoundProgress } from '@/components/RoundProgress';
 import { trackAnswered, trackFinished, trackStarted } from '@/lib/client/analytics';
-import { fetchPuzzle, RoundReplacedError, submitAnswer } from '@/lib/client/api';
+import { fetchPuzzle, PuzzleClosedError, RoundReplacedError, submitAnswer } from '@/lib/client/api';
 import {
   type EarlierCorrections,
   findCorrections,
@@ -42,6 +43,7 @@ import {
 import { buzz } from '@/lib/client/haptics';
 import { watchForNewDay } from '@/lib/client/new-day';
 import {
+  GAME_SAVED,
   isFirstVisit,
   loadGame,
   loadStats,
@@ -50,7 +52,9 @@ import {
   saveGame,
   saveStats,
 } from '@/lib/client/storage';
+import { EarlierMistakes } from './EarlierMistakes';
 import { HowTo, Splash } from './Intro';
+import { PastPuzzles } from './PastPuzzles';
 import { Results } from './Results';
 import { Reveal } from './Reveal';
 import { RoundPlay } from './RoundPlay';
@@ -86,16 +90,28 @@ export function Game({ initialPuzzle, archive = false }: Props) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [today, setToday] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** Why the last answer couldn't be checked: the puzzle closed, or anything else. */
+  const [error, setError] = useState<'closed' | 'failed' | null>(null);
   /** The round (0-4) that was replaced while the player was on it, to say so. */
   const [replaced, setReplaced] = useState<number | null>(null);
-  /** Mistakes found in the last puzzle since the player finished it. */
-  const [earlier, setEarlier] = useState<EarlierCorrections | null>(null);
+  /** Mistakes found in other days since the player finished them. */
+  const [earlier, setEarlier] = useState<EarlierCorrections[]>([]);
   /** Today's puzzle is out, but this page is still open on an older one. */
   const [todayReady, setTodayReady] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** The game on screen, for code that runs outside a render. */
   const gameRef = useRef<GameState>(undefined);
+  /** Whether the player is still on this page: an answer can come back after they've left. */
+  const mounted = useRef(false);
+  /** The local date this page was loaded on. */
+  const loadedOn = useRef('');
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const update = useCallback((next: GameState) => {
     gameRef.current = next;
@@ -116,25 +132,42 @@ export function Game({ initialPuzzle, archive = false }: Props) {
       try {
         const seen = state.rounds[roundIdx]?.fingerprint;
         const result = await submitAnswer(state.date, roundIdx + 1, choice, seen);
-        // The game on screen, not `state`: a correction may have come in while this was checked.
-        const next = applyResult(gameRef.current ?? state, roundIdx, result);
+        const saved = loadGame(state.date);
+        // The game as it is now, not `state`: a correction may have come in while this was checked.
+        // Or the player left, opened it again and played on, and only the saved one knows.
+        const latest = (mounted.current ? gameRef.current : saved) ?? state;
+        const asked = latest.rounds[roundIdx];
+        if (asked?.result || asked?.choice !== choice) return;
+        // Two days on from the page's own, it's a past puzzle: it doesn't count any more.
+        const late = daysBetween(loadedOn.current, localDateString(new Date())) > 1;
+        const next = applyResult(late ? openedFrom(latest, 'archive') : latest, roundIdx, result);
         update(next);
         trackAnswered(next, roundIdx);
-        if (!result.correct) buzz('wrong');
+        const here = mounted.current;
+        if (!here) window.dispatchEvent(new Event(GAME_SAVED));
+        if (here && !result.correct) buzz('wrong');
         if (isFinished(next)) {
-          if (score(next) === ROUNDS_PER_PUZZLE) buzz('perfect');
+          if (here && score(next) === ROUNDS_PER_PUZZLE) buzz('perfect');
           if (!next.archive) {
             const before = loadStats();
-            if (before.played === 0) saveFirstFinish(next.date);
-            const s = recordCompletion(before, next.date, score(next), previousPuzzle);
+            // Already counted if another tab, or this page before it was left, finished it first.
+            const counted = saved !== undefined && isFinished(saved);
+            if (!counted && before.played === 0) saveFirstFinish(next.date);
+            const s = counted
+              ? before
+              : recordCompletion(before, next.date, score(next), previousPuzzle);
             saveStats(s);
             setStats(s);
           }
           trackFinished(next);
         }
       } catch (e) {
+        // Nothing to say to someone who left. Opening the game again asks again.
+        if (!mounted.current) return;
+        if (e instanceof PuzzleClosedError) return setError('closed');
         if (e instanceof RoundReplacedError) {
           const fresh = await fetchPuzzle(state.date).catch(() => null);
+          if (!mounted.current) return;
           const r = fresh?.ok
             ? reconcile(gameRef.current ?? state, fresh.puzzle.rounds)
             : undefined;
@@ -145,7 +178,7 @@ export function Game({ initialPuzzle, archive = false }: Props) {
             return;
           }
         }
-        setError("Couldn't check your answer. Check your connection and try again.");
+        setError('failed');
       } finally {
         setSubmitting(false);
       }
@@ -157,8 +190,17 @@ export function Game({ initialPuzzle, archive = false }: Props) {
   // archive's page already has its puzzle.
   useEffect(() => {
     let cancelled = false;
+    /** Mistakes found in other days take their time too, and never hold up this one. */
+    const lookBack = async (today?: string) => {
+      const found = await findEarlierCorrections(today);
+      if (cancelled || !found.length) return;
+      for (const day of found) saveCorrections(day.date, day.results);
+      setStats(loadStats());
+      setEarlier(found);
+    };
     (async () => {
       const local = localDateString(new Date());
+      loadedOn.current = local;
       // Today's puzzle counts, so it's never played as an archive one. Nor is tomorrow's, which is
       // already out further east.
       if (archive && initialPuzzle && initialPuzzle.date >= local) {
@@ -175,7 +217,11 @@ export function Game({ initialPuzzle, archive = false }: Props) {
       }
       if (cancelled) return;
       setToday(local);
-      if (!p) return setScreen(failed ? 'failed' : 'missing');
+      if (!p) {
+        setScreen(failed ? 'failed' : 'missing');
+        if (!failed) void lookBack();
+        return;
+      }
       const saved = loadGame(p.date);
       // Not "no saved game": React can run this twice in development, and the first run saves.
       const first = isFirstVisit();
@@ -190,7 +236,8 @@ export function Game({ initialPuzzle, archive = false }: Props) {
       setStats(loadStats());
       update(state);
       setScreen(first ? 'splash' : 'play');
-      if (!first && !(archive && isFinished(state))) trackStarted(state, false);
+      const played = isFinished(state) && (archive || state.archive);
+      if (!first && !played) trackStarted(state, false);
       // A resumed round may be locked with no answer back yet: ask again.
       const r = state.rounds[state.current];
       if (r?.choice !== undefined && !r.result) void send(state, state.current, p.previousDate);
@@ -204,12 +251,7 @@ export function Game({ initialPuzzle, archive = false }: Props) {
         setGame(gameRef.current);
         setStats(loadStats());
       });
-      if (!p.previousDate) return;
-      const last = await findEarlierCorrections(p.previousDate);
-      if (cancelled || !last) return;
-      saveCorrections(last.date, last.results);
-      setStats(loadStats());
-      setEarlier(last);
+      if (!archive && !first) void lookBack(p.date);
     })();
     return () => {
       cancelled = true;
@@ -294,6 +336,7 @@ export function Game({ initialPuzzle, archive = false }: Props) {
   if (screen === 'missing' || !puzzle || !game || !stats) {
     return (
       <div className="my-auto flex flex-col gap-2 text-center">
+        <EarlierMistakes days={earlier} />
         <p className="text-lg text-silver-100">No Fibble today.</p>
         <p className="text-silver-300">
           Days without a puzzle don’t break your streak. Check back soon.
@@ -345,16 +388,7 @@ export function Game({ initialPuzzle, archive = false }: Props) {
           · {formatPuzzleDate(puzzle.date)}
         </p>
       )}
-      {earlier && (
-        <div role="status" className="max-w-md text-center text-sm text-silver-300">
-          {earlier.results.map((r) => (
-            <p key={r.round}>
-              Correction to #{earlier.puzzleNumber}, round {r.round}: {r.correction} Everyone gets
-              the point.
-            </p>
-          ))}
-        </div>
-      )}
+      <EarlierMistakes days={earlier} />
       {todayReady && !done && (
         <p role="status" className="text-center text-sm text-silver-300">
           A new Fibble is ready. Finish this one, or{' '}
@@ -437,14 +471,23 @@ export function Game({ initialPuzzle, archive = false }: Props) {
             )}
             {error && (
               <div role="alert" className="flex flex-col items-center gap-2 text-sm text-fib">
-                <p>{error}</p>
-                <button
-                  type="button"
-                  onClick={() => void send(game, n, puzzle.previousDate)}
-                  className="rounded-xl border border-border px-4 py-2 text-silver-100"
-                >
-                  Try again
-                </button>
+                {error === 'closed' ? (
+                  <>
+                    <p>This puzzle has closed, so it can’t be finished any more.</p>
+                    <PastPuzzles label="Play another past puzzle" />
+                  </>
+                ) : (
+                  <>
+                    <p>Couldn’t check your answer. Check your connection and try again.</p>
+                    <button
+                      type="button"
+                      onClick={() => void send(game, n, puzzle.previousDate)}
+                      className="rounded-xl border border-border px-4 py-2 text-silver-100"
+                    >
+                      Try again
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </section>

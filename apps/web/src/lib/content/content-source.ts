@@ -18,6 +18,8 @@ export interface ContentSource {
   previousDate(date: string): Promise<string | null>;
   /** The puzzle numbers of those dates that have a puzzle. */
   puzzleNumbers(dates: string[]): Promise<Map<string, number>>;
+  /** Those of the dates whose puzzle has had a round corrected (ADR 0021). */
+  correctedDates(dates: string[]): Promise<string[]>;
   /** Whether days that have closed (`isDateClosed`) may still be served, as sample days are. */
   readonly allowClosed: boolean;
 }

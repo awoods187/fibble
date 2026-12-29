@@ -86,7 +86,7 @@ test('a lost connection while checking an answer can be retried', async ({ page 
   await page.getByRole('button', { name: 'List view' }).click();
   await page.getByRole('radio').nth(lieIn(1)).check();
   await page.getByRole('button', { name: 'Lock in' }).click();
-  await expect(page.getByText("Couldn't check your answer.")).toBeVisible();
+  await expect(page.getByText('Couldn’t check your answer.')).toBeVisible();
   await page.getByRole('button', { name: 'Try again' }).click();
   await leaveReveal(page, 1, true);
 });

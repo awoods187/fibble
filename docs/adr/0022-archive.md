@@ -22,7 +22,8 @@ the first five puzzles stay open for now.
   puzzle by its archive address goes to the daily game.
 - **Archive games are marked in the saved game** (`archive: true`). They don't touch streaks, the score
   history or the first-finish date, and neither does a correction to one. If a game is unfinished, where
-  it was last opened decides whether it will count.
+  it was last opened decides whether it will count. A daily game finished two or more days late, on a
+  page left open, doesn't count either.
 - **They have their own events,** `archive_started` and `archive_finished`. The daily events and every
   query on them keep meaning what they did. Rounds, shares and sources aren't counted in the archive.
 - **The first five puzzles don't close, for now** (`KEPT_OPEN`). Otherwise the archive would be empty
@@ -33,7 +34,9 @@ the first five puzzles stay open for now.
 - Answers to past puzzles can be fetched for longer. They were never secret once a day was out.
 - A player who left yesterday's game half finished can now finish it, but only an open page still counts
   it for the streak (ADR 0019).
-- The kill switch works on any open day, so a mistake can be corrected for a week.
+- The kill switch works on any open day, so a mistake can be corrected for a week. The daily page now
+  looks for corrections to every open day, not only the last one ([ADR 0021](0021-corrections.md)).
+- A puzzle can close while someone is playing it. The page then says so, and links to the others.
 - The nightly job compares more days with the bank, so an edited bank file fails it for longer.
 - Someone whose first game is from the archive has seen the how-to, so `day_started` won't call them new.
   `archive_started` does.

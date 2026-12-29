@@ -47,6 +47,9 @@ export function loadGame(date: string): GameState | undefined {
 
 export const saveGame = (state: GameState) => write(GAME_KEY(state.date), state);
 
+/** Fired on `window` when a game is saved after the player left it, for a list showing its score. */
+export const GAME_SAVED = 'fibble:game-saved';
+
 export function loadStats(): Stats {
   const parsed = StatsSchema.safeParse(read(STATS_KEY));
   return parsed.success ? parsed.data : emptyStats();

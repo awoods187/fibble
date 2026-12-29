@@ -11,6 +11,7 @@ export const realSource = (): ContentSource => ({
   allowClosed: false,
   listDates: () => productionLikeSource().listDates(),
   puzzleNumbers: (dates) => productionLikeSource().puzzleNumbers(dates),
+  correctedDates: (dates) => productionLikeSource().correctedDates(dates),
   previousDate: (date) => productionLikeSource().previousDate(date),
   getPuzzle: async (date) => {
     const puzzle = await productionLikeSource().getPuzzle(date);
@@ -28,6 +29,7 @@ export const brokenSource = (): ContentSource => {
     listDates: fail,
     previousDate: fail,
     puzzleNumbers: fail,
+    correctedDates: fail,
     getPuzzle: fail,
   };
 };

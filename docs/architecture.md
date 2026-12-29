@@ -81,6 +81,7 @@ can skip the gate.
 | `GET /api/puzzle/:date`                  | `PublicPuzzle` with the previous puzzle's date, or 404 for unreleased, closed or missing dates; 400 for malformed dates | Built   |
 | `POST /api/puzzle/:date/round/:n/answer` | `AnswerResult` for `{ "choice": 0 \| 1 \| 2 }`; 409 if the round was replaced (ADR 0015)                                | Built   |
 | `GET /api/puzzle/:date/stats`            | Per-round fool rates, after finishing                                                                                   | Planned |
+| `GET /api/corrections`                   | The dates of open days with a corrected round, and nothing about what was wrong (ADR 0021)                              | Built   |
 | `POST /api/event`                        | Counts an anonymous game event in PostHog; no player ID, IP or user agent (ADR 0016)                                    | Built   |
 | `GET /api/health`                        | `{ "ok": true }`, or 503 when the database doesn't answer; for an uptime service (ADR 0020)                             | Built   |
 | `POST /api/report`                       | Stores a problem report (fixed reasons, nothing about the player; ADR 0014)                                             | Built   |

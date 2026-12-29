@@ -8,7 +8,7 @@ import {
   rescoreDay,
   score,
 } from '@fibble/shared';
-import { CHECK_TIMEOUT_MS, fetchPuzzle, submitAnswer } from './api';
+import { CHECK_TIMEOUT_MS, fetchCorrectedDates, fetchPuzzle, submitAnswer } from './api';
 import { loadGame, loadStats, saveGame, saveStats } from './storage';
 
 /**
@@ -63,16 +63,22 @@ export interface EarlierCorrections {
 }
 
 /**
- * Corrections to the puzzle before today's, for someone who finished it and hasn't been back. Most
- * players open each day once, so without this they would never hear about a mistake.
+ * Corrections to other days this player finished and hasn't opened since, for as long as those can
+ * be played. Most players open each day once, so without this they would never hear about a mistake.
  */
 export async function findEarlierCorrections(
-  date: string,
-): Promise<EarlierCorrections | undefined> {
-  const game = loadGame(date);
-  if (!game || !isFinished(game)) return undefined;
-  const res = await fetchPuzzle(date).catch(() => null);
-  if (!res?.ok) return undefined;
-  const results = await findCorrections(game, res.puzzle.rounds);
-  return results.length ? { date, puzzleNumber: game.puzzleNumber, results } : undefined;
+  today: string | undefined,
+): Promise<EarlierCorrections[]> {
+  const dates = await fetchCorrectedDates().catch(() => []);
+  const found = await Promise.all(
+    dates.map(async (date) => {
+      const game = loadGame(date);
+      if (date === today || !game || !isFinished(game)) return [];
+      const res = await fetchPuzzle(date).catch(() => null);
+      if (!res?.ok) return [];
+      const results = await findCorrections(game, res.puzzle.rounds);
+      return results.length ? [{ date, puzzleNumber: game.puzzleNumber, results }] : [];
+    }),
+  );
+  return found.flat();
 }

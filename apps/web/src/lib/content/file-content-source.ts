@@ -41,4 +41,8 @@ export class FileContentSource implements ContentSource {
     const puzzles = await Promise.all(dates.map((d) => this.getPuzzle(d)));
     return new Map(puzzles.flatMap((p) => (p ? [[p.date, p.puzzleNumber] as const] : [])));
   }
+  async correctedDates(dates: string[]): Promise<string[]> {
+    const puzzles = await Promise.all(dates.map((d) => this.getPuzzle(d)));
+    return puzzles.flatMap((p) => (p?.rounds.some((r) => r.corrections) ? [p.date] : []));
+  }
 }
