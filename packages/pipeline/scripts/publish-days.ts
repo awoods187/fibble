@@ -14,13 +14,24 @@
  * reference, so run through `op run` (fibble-content's runner does it). Every day is checked
  * (schema, date, no samples, banned topics); any invalid day stops the run before any write.
  * A day that's already live is never changed.
+ *
+ * Exits 1, after publishing the rest, if today has no puzzle or if a day players can still answer
+ * differs from the bank. A dry run only prints those problems.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { connect, PuzzleStore, readSecret } from '@fibble/db';
 import { z } from 'zod';
-import { canPublish, DEFAULT_PUBLISH_DAYS, planPublish, utcDay } from '../src/publish/plan';
+import {
+  canPublish,
+  DEFAULT_PUBLISH_DAYS,
+  liveDays,
+  parseDay,
+  planPublish,
+  publishProblems,
+  utcDay,
+} from '../src/publish/plan';
 
 const base = process.env.INIT_CWD ?? process.cwd();
 const { values } = parseArgs({
@@ -48,18 +59,20 @@ const now = new Date();
 const bankDir = resolve(base, args.bank);
 const window = Array.from({ length: args.days }, (_, i) => utcDay(now, i));
 
-// Read only the bank files inside the window.
+// Read only the days to publish, and the live ones to compare.
+const dates = [...new Set([...liveDays(now), ...window])];
 const files = new Set(await readdir(bankDir));
 const bank = new Map<string, unknown>();
-for (const date of window) {
+for (const date of dates) {
   if (files.has(`${date}.json`)) {
-    bank.set(date, JSON.parse(await readFile(join(bankDir, `${date}.json`), 'utf8')));
+    bank.set(date, parseDay(await readFile(join(bankDir, `${date}.json`), 'utf8')));
   }
 }
 
 const store = new PuzzleStore(connect(readSecret('DATABASE_URL_PUBLISHER')));
-const stored = await store.getDays(window);
-const plan = planPublish({ bank, stored, now, days: args.days, allowSample: args['allow-sample'] });
+const stored = await store.getDays(dates);
+const input = { bank, stored, now, days: args.days, allowSample: args['allow-sample'] };
+const plan = planPublish(input);
 
 console.log(
   `Publish window ${window[0]} → ${window.at(-1)} (UTC)${args['dry-run'] ? ' — DRY RUN' : ''}`,
@@ -73,7 +86,12 @@ if (!canPublish(plan)) {
   console.error('✗ Invalid bank days above: nothing was published.');
   process.exit(1);
 }
-if (args['dry-run']) process.exit(0);
+const problems = publishProblems(plan, input);
+const printProblems = () => problems.forEach((p) => console.error(`✗ ${p}`));
+if (args['dry-run']) {
+  printProblems();
+  process.exit(0);
+}
 
 let written = 0;
 for (const a of plan) {
@@ -83,8 +101,5 @@ for (const a of plan) {
   }
 }
 console.log(`✓ ${written} day(s) written`);
-const missingToday = plan[0]?.action === 'missing';
-if (missingToday) {
-  console.error(`✗ Today (${window[0]}) has no puzzle: players will see "no puzzle today".`);
-  process.exit(1);
-}
+printProblems();
+if (problems.length) process.exit(1);
