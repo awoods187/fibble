@@ -1,5 +1,6 @@
 import {
-  applyResult,
+  type AnswerResult,
+  applyCorrections,
   type GameState,
   isFinished,
   newCorrection,
@@ -7,64 +8,68 @@ import {
   rescoreDay,
   score,
 } from '@fibble/shared';
-import { fetchPuzzle, submitAnswer } from './api';
+import { CHECK_TIMEOUT_MS, fetchPuzzle, submitAnswer } from './api';
 import { loadGame, loadStats, saveGame, saveStats } from './storage';
 
 /**
- * Catch a saved game up with mistakes found since it was played (ADR 0021): each corrected round
- * gets its point and its note. A round that can't be checked now is left for the next visit.
+ * Mistakes found in rounds since the player answered them (ADR 0021): the new result for each, with
+ * its point and its note. A round that can't be checked now is left for the next visit. This can
+ * take a while, so never keep the player waiting for it.
  */
-export async function withCorrections(state: GameState, rounds: PublicRound[]): Promise<GameState> {
-  let next = state;
-  for (const [n, round] of rounds.entries()) {
-    const play = state.rounds[n];
-    const correction = play && newCorrection(play, round);
-    if (!correction || !play.result) continue;
-    // No note means the cards are still in play. The server sends it with their answer.
-    const result =
-      correction.note === undefined
-        ? await submitAnswer(state.date, n + 1, play.result.choice, play.fingerprint).catch(
-            () => undefined,
-          )
-        : { ...play.result, correct: true, correction: correction.note };
-    if (result) next = applyResult(next, n, result);
-  }
-  return next;
+export async function findCorrections(
+  game: GameState,
+  rounds: PublicRound[],
+): Promise<AnswerResult[]> {
+  const found = await Promise.all(
+    rounds.map(async (round, n) => {
+      const play = game.rounds[n];
+      const correction = play && newCorrection(play, round);
+      if (!correction || !play.result) return [];
+      if (correction.note !== undefined) {
+        return [{ ...play.result, correct: true, correction: correction.note }];
+      }
+      // No note means the cards are still in play. The server sends it with their answer.
+      const { choice } = play.result;
+      return submitAnswer(game.date, n + 1, choice, play.fingerprint, CHECK_TIMEOUT_MS).then(
+        (result) => [result],
+        () => [],
+      );
+    }),
+  );
+  return found.flat();
 }
 
-/** Save a corrected game, and move its day to the new score if it was already counted. */
-export function saveCorrected(before: GameState, after: GameState): void {
+/**
+ * Put corrections in the saved game, and move its day to the new score if it was already counted.
+ * It works on what is saved now, not on a copy read earlier: another tab may have played on, or
+ * saved these corrections already.
+ */
+export function saveCorrections(date: string, results: AnswerResult[]): void {
+  const before = loadGame(date);
+  if (!before) return;
+  const after = applyCorrections(before, results);
   if (after === before) return;
   saveGame(after);
   if (isFinished(before)) saveStats(rescoreDay(loadStats(), score(before), score(after)));
 }
 
 export interface EarlierCorrections {
+  date: string;
   puzzleNumber: number;
-  corrections: { round: number; note: string }[];
+  results: AnswerResult[];
 }
 
 /**
  * Corrections to the puzzle before today's, for someone who finished it and hasn't been back. Most
- * players open each day once, so without this they would never hear about a mistake. `save` keeps
- * the points; it's separate so a page that's going away can drop them.
+ * players open each day once, so without this they would never hear about a mistake.
  */
 export async function findEarlierCorrections(
   date: string,
-): Promise<(EarlierCorrections & { save: () => void }) | undefined> {
-  const before = loadGame(date);
-  if (!before || !isFinished(before)) return undefined;
+): Promise<EarlierCorrections | undefined> {
+  const game = loadGame(date);
+  if (!game || !isFinished(game)) return undefined;
   const res = await fetchPuzzle(date).catch(() => null);
   if (!res?.ok) return undefined;
-  const after = await withCorrections(before, res.puzzle.rounds);
-  if (after === before) return undefined;
-  return {
-    puzzleNumber: after.puzzleNumber,
-    corrections: after.rounds.flatMap((r, i) =>
-      r.result?.correction !== undefined && r !== before.rounds[i]
-        ? [{ round: i + 1, note: r.result.correction }]
-        : [],
-    ),
-    save: () => saveCorrected(before, after),
-  };
+  const results = await findCorrections(game, res.puzzle.rounds);
+  return results.length ? { date, puzzleNumber: game.puzzleNumber, results } : undefined;
 }

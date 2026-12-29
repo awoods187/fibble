@@ -23,7 +23,7 @@ export async function fetchPuzzle(date: string): Promise<PuzzleFetch> {
 }
 
 /** Give up on a check after this long: a phone that just woke can leave a request hanging. */
-const CHECK_TIMEOUT_MS = 10_000;
+export const CHECK_TIMEOUT_MS = 10_000;
 
 /**
  * Whether a date has a puzzle, or undefined if the server didn't say. Only the status counts: a
@@ -44,17 +44,19 @@ export async function hasPuzzle(date: string): Promise<boolean | undefined> {
 /** The round was replaced since this page loaded it (ADR 0015): fetch the puzzle again. */
 export class RoundReplacedError extends Error {}
 
-/** Send the chosen lie for a round (1-based) and get the reveal. */
+/** Send the chosen lie for a round (1-based) and get the reveal. `timeout` is in milliseconds. */
 export async function submitAnswer(
   date: string,
   round: number,
   choice: LieIndex,
   fingerprint?: string,
+  timeout?: number,
 ): Promise<AnswerResult> {
   const res = await fetch(`/api/puzzle/${date}/round/${round}/answer`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ choice, fingerprint }),
+    ...(timeout === undefined ? {} : { signal: AbortSignal.timeout(timeout) }),
   });
   if (res.status === 409) throw new RoundReplacedError('This round was replaced');
   if (!res.ok) throw new Error(`The answer couldn't be checked (HTTP ${res.status})`);

@@ -31,6 +31,8 @@ Andy decided: everyone gets the point, and the reveal shows a short correction. 
 
 - **The note stays on the server while its cards can still be answered,** because it can give the lie
   away. The puzzle only says that the round is faulty. The note comes with the answer.
+- **The saved game shows first, and corrections follow.** A slow request never keeps a player waiting.
+  They're applied to what is saved at that moment, so two open tabs count a correction once.
 - **The score history is corrected too.** The day moves to its new score. Streaks count days played,
   so they don't change.
 

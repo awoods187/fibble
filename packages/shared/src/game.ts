@@ -135,6 +135,19 @@ export function newCorrection(r: RoundPlay, round: PublicRound): PublicCorrectio
   return round.corrections?.find((c) => c.fingerprint === r.fingerprint);
 }
 
+/**
+ * Give corrected rounds their new results. Rounds that already have a correction, or a different
+ * answer, are left alone, so the same corrections can be applied to a newer copy of the game.
+ */
+export function applyCorrections(state: GameState, results: AnswerResult[]): GameState {
+  return results.reduce((game, result) => {
+    const old = game.rounds[result.round - 1]?.result;
+    return old && old.correction === undefined && old.choice === result.choice
+      ? applyResult(game, result.round - 1, result)
+      : game;
+  }, state);
+}
+
 /** Mark a card as truth. Refused once locked, or if it would make all three truths. */
 export function markTruth(state: GameState, n: number, card: LieIndex): MarkResult {
   const r = roundAt(state, n);

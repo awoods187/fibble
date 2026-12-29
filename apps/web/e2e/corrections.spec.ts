@@ -1,6 +1,16 @@
 import { type AnswerResult, type PublicPuzzle, roundFingerprint } from '@fibble/shared';
 import type { Page } from '@playwright/test';
-import { expect, expectScore, leaveReveal, lieIn, openGame, puzzle, test } from './fixtures';
+import {
+  allowPlainHttp,
+  expect,
+  expectScore,
+  leaveReveal,
+  lieIn,
+  openGame,
+  puzzle,
+  roundHeading,
+  test,
+} from './fixtures';
 
 /** Mistakes found in a round after it went live (ADR 0021). Round 3 is the faulty one here. */
 
@@ -28,6 +38,17 @@ async function correctRound3(page: Page, kind: 'kept' | 'replaced') {
     const answer = (await response.json()) as AnswerResult;
     await route.fulfill({ response, json: { ...answer, correct: true, correction: NOTE } });
   });
+}
+
+/** Keep an answer waiting, as a phone's network can when it wakes. Returns how to let it go. */
+async function hold(page: Page, round: number): Promise<() => void> {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(`**/round/${round}/answer`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return release;
 }
 
 async function pick(page: Page, card: number) {
@@ -109,7 +130,98 @@ test('the next day says what was wrong with yesterday, and fixes the score', asy
     histogram: [0, 0, 0, 0, 0, 1],
   });
 
+  const asked = page.waitForResponse(`**/api/puzzle/${puzzle.date}`);
   await page.reload();
+  await (await asked).finished();
   await expect(page.getByRole('heading', { name: /^Round 1/ })).toBeVisible();
   await expect(notice).toBeHidden();
+});
+
+test('a slow correction never hides a finished game', async ({ page }) => {
+  await openGame(page);
+  await playDay(page);
+  await correctRound3(page, 'kept');
+  const release = await hold(page, 3);
+  await page.reload();
+  await expectScore(page, 4);
+  release();
+  await expectScore(page, 5);
+});
+
+test('coming back while a correction is on its way does not reload the page', async ({ page }) => {
+  await openGame(page);
+  await playDay(page);
+  await correctRound3(page, 'kept');
+  const release = await hold(page, 3);
+  const asked = page.waitForRequest('**/round/3/answer');
+  await page.reload();
+  await asked;
+  let loads = 0;
+  page.on('load', () => loads++);
+  await page.evaluate(() => void window.dispatchEvent(new Event('pageshow')));
+  await page.waitForTimeout(500);
+  expect(loads).toBe(0);
+  release();
+  await expectScore(page, 5);
+});
+
+test('two open tabs count a correction once', async ({ page, browserName }) => {
+  await openGame(page);
+  await playDay(page);
+  // Another day with the same score, which a second rescore would wrongly move as well.
+  await page.evaluate(() => {
+    const stats = JSON.parse(localStorage.getItem('fibble:stats') ?? '{}');
+    stats.histogram[4] = stats.played = 2;
+    localStorage.setItem('fibble:stats', JSON.stringify(stats));
+  });
+  const other = await page.context().newPage();
+  if (browserName === 'webkit') await allowPlainHttp(other);
+  const releases: (() => void)[] = [];
+  for (const tab of [page, other]) {
+    await correctRound3(tab, 'kept');
+    releases.push(await hold(tab, 3));
+  }
+  const asked = [page, other].map((tab) => tab.waitForRequest('**/round/3/answer'));
+  await Promise.all([page.reload(), openGame(other)]);
+  await Promise.all(asked);
+  for (const release of releases) release();
+  for (const tab of [page, other]) await expectScore(tab, 5);
+  const stats = await page.evaluate(() => JSON.parse(localStorage.getItem('fibble:stats') ?? '{}'));
+  expect(stats).toMatchObject({ perfectDays: 1, histogram: [0, 0, 0, 0, 1, 1] });
+});
+
+test('a faulty round teaches nothing, even if its note cannot be loaded', async ({ page }) => {
+  await openGame(page);
+  await playDay(page);
+  await correctRound3(page, 'kept');
+  await page.route('**/round/3/answer', (route) => route.abort(), { times: 1 });
+  await page.reload();
+  await expectScore(page, 4);
+  await expect(page.getByRole('link', { name: /^Wikipedia: / })).toHaveCount(8);
+
+  await page.reload();
+  await expectScore(page, 5);
+});
+
+test('a correction that arrives while an answer is being checked is kept', async ({ page }) => {
+  await openGame(page);
+  for (let round = 1; round <= 3; round++) {
+    await pick(page, round === 3 ? (lieIn(3) + 1) % 3 : lieIn(round));
+    await leaveReveal(page, round, round !== 3);
+  }
+  await expect(roundHeading(page, 4)).toBeVisible();
+  await correctRound3(page, 'kept');
+  const releaseNote = await hold(page, 3);
+  const releaseAnswer = await hold(page, 4);
+  await page.reload();
+  await expect(roundHeading(page, 4)).toBeVisible();
+  await pick(page, lieIn(4));
+  const note = page.waitForResponse('**/round/3/answer');
+  releaseNote();
+  await note;
+  releaseAnswer();
+  await leaveReveal(page, 4, true);
+  await pick(page, lieIn(5));
+  await leaveReveal(page, 5, true);
+  await expectScore(page, 5);
 });

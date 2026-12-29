@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyCorrections,
   applyResult,
   chooseLie,
   dayChange,
@@ -337,6 +338,18 @@ describe('corrections (ADR 0021)', () => {
     expect(newCorrection(seen, { ...round, corrections: [correction] })).toBeUndefined();
     const unanswered = { ...answered, result: undefined };
     expect(newCorrection(unanswered, { ...round, corrections: [correction] })).toBeUndefined();
+  });
+
+  it('corrects a newer copy of the game too, but never twice or for another answer', () => {
+    const game = { ...newGame('2026-11-24', 1) };
+    game.rounds = [answered, ...game.rounds.slice(1)];
+    const fixed = { ...result(1, 0, 1), correct: true, correction: note };
+    const after = applyCorrections(game, [fixed]);
+    expect(after.rounds[0]!.result).toEqual(fixed);
+    expect(applyCorrections(after, [{ ...fixed, correction: 'Another note.' }])).toBe(after);
+    expect(applyCorrections(game, [{ ...fixed, choice: 2 }])).toBe(game);
+    expect(applyCorrections(game, [{ ...fixed, round: 2 }])).toBe(game);
+    expect(applyCorrections(game, [])).toBe(game);
   });
 
   it('calls a round faulty only for its own cards', () => {

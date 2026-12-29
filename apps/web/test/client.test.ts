@@ -9,7 +9,7 @@ import {
 } from '@fibble/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchPuzzle, hasPuzzle, submitAnswer } from '@/lib/client/api';
-import { findEarlierCorrections, saveCorrected, withCorrections } from '@/lib/client/corrections';
+import { findCorrections, findEarlierCorrections, saveCorrections } from '@/lib/client/corrections';
 import {
   isFirstVisit,
   loadGame,
@@ -190,31 +190,51 @@ describe('corrections (ADR 0021)', () => {
 
   it('asks nothing of the server when nothing was corrected', async () => {
     const asked = reply(offline);
-    expect(await withCorrections(finished, rounds)).toBe(finished);
+    expect(await findCorrections(finished, rounds)).toEqual([]);
     expect(asked).not.toHaveBeenCalled();
   });
 
-  it('waits for the next visit if the note cannot be fetched', async () => {
+  it('waits for the next visit if a note cannot be fetched, without losing the others', async () => {
+    const second = { fingerprint: roundFingerprint(rounds[1]!), note };
+    const both = corrected({ fingerprint }).map((r, i) =>
+      i === 1 ? { ...r, corrections: [second] } : r,
+    );
     reply(offline);
-    expect(await withCorrections(finished, corrected({ fingerprint }))).toBe(finished);
-    reply(async () => Response.json({ ...answer(1, true), lieIndex: 1, correction: note }));
-    const after = await withCorrections(finished, corrected({ fingerprint }));
-    expect(after.rounds[0]!.result).toMatchObject({ correct: true, correction: note });
+    expect(await findCorrections(finished, both)).toMatchObject([{ round: 2, correction: note }]);
+    const asked = reply(async () =>
+      Response.json({ ...answer(1, true), lieIndex: 1, correction: note }),
+    );
+    expect(await findCorrections(finished, both)).toMatchObject([
+      { round: 1, correct: true, correction: note },
+      { round: 2 },
+    ]);
+    // It gives up in the end: a phone that just woke can leave a request hanging.
+    expect(asked).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
-  it('fixes the saved game and its score, but counts an unfinished day only once done', async () => {
-    saveStats(recordCompletion(emptyStats(), DATE, 4));
-    const after = await withCorrections(finished, corrected({ fingerprint, note }));
-    saveCorrected(finished, after);
-    expect(loadGame(DATE)).toEqual(after);
-    expect(loadStats()).toMatchObject({ perfectDays: 1, histogram: [0, 0, 0, 0, 0, 1] });
+  it('fixes the saved game and its score, once, whichever tab gets there first', async () => {
+    saveGame(finished);
+    saveStats({ ...recordCompletion(emptyStats(), DATE, 4), histogram: [0, 0, 0, 0, 2, 0] });
+    const results = await findCorrections(finished, corrected({ fingerprint, note }));
+    for (let tab = 1; tab <= 2; tab++) {
+      saveCorrections(DATE, results);
+      expect(loadGame(DATE)?.rounds[0]!.result).toMatchObject({ correct: true, correction: note });
+      expect(loadStats()).toMatchObject({ perfectDays: 1, histogram: [0, 0, 0, 0, 1, 1] });
+    }
+  });
 
-    const half = {
-      ...finished,
-      rounds: [finished.rounds[0]!, ...newGame(DATE, 2).rounds.slice(1)],
-    };
-    saveCorrected(half, await withCorrections(half, corrected({ fingerprint, note })));
-    expect(loadStats().perfectDays).toBe(1);
+  it('leaves the score history alone until the day is finished, and does nothing unsaved', async () => {
+    const results = await findCorrections(finished, corrected({ fingerprint, note }));
+    saveCorrections(DATE, results);
+    expect(loadGame(DATE)).toBeUndefined();
+    const fresh = newGame(DATE, 2).rounds.slice(1);
+    saveGame({ ...finished, rounds: [finished.rounds[0]!, ...fresh] });
+    saveCorrections(DATE, results);
+    expect(loadGame(DATE)?.rounds[0]!.result?.correction).toBe(note);
+    expect(loadStats()).toEqual(emptyStats());
   });
 
   it('looks at the last puzzle only if it was finished and can still be opened', async () => {
@@ -225,14 +245,16 @@ describe('corrections (ADR 0021)', () => {
     expect(await findEarlierCorrections(DATE)).toBeUndefined();
     expect(asked).toHaveBeenCalledOnce();
 
-    reply(async () =>
-      Response.json({ date: DATE, puzzleNumber: 2, rounds: corrected({ fingerprint, note }) }),
-    );
     // The five rounds share a category here, which the public schema allows.
-    const found = await findEarlierCorrections(DATE);
-    expect(found).toMatchObject({ puzzleNumber: 2, corrections: [{ round: 1, note }] });
-    expect(loadGame(DATE)).toEqual(finished);
-    found?.save();
-    expect(loadGame(DATE)?.rounds[0]!.result?.correction).toBe(note);
+    const day = (r: PublicRound[]) =>
+      reply(async () => Response.json({ date: DATE, puzzleNumber: 2, rounds: r }));
+    day(rounds);
+    expect(await findEarlierCorrections(DATE)).toBeUndefined();
+    day(corrected({ fingerprint, note }));
+    expect(await findEarlierCorrections(DATE)).toMatchObject({
+      date: DATE,
+      puzzleNumber: 2,
+      results: [{ round: 1, correction: note }],
+    });
   });
 });

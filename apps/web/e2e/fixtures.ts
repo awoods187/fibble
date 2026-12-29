@@ -35,7 +35,7 @@ export const test = base.extend<{ watchPage: undefined }>({
  * Safari applies `upgrade-insecure-requests` even to localhost, where there's no https, so no
  * script would load. Drop that one rule from the pages it gets; the rest of the policy stays.
  */
-async function allowPlainHttp(page: Page) {
+export async function allowPlainHttp(page: Page) {
   await page.route('**/*', async (route) => {
     if (route.request().resourceType() !== 'document') return route.fallback();
     const response = await route.fetch();

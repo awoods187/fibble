@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  applyCorrections,
   applyResult,
   CATEGORIES,
   chooseLie,
@@ -30,9 +31,9 @@ import { trackAnswered, trackFinished, trackStarted } from '@/lib/client/analyti
 import { fetchPuzzle, RoundReplacedError, submitAnswer } from '@/lib/client/api';
 import {
   type EarlierCorrections,
+  findCorrections,
   findEarlierCorrections,
-  saveCorrected,
-  withCorrections,
+  saveCorrections,
 } from '@/lib/client/corrections';
 import { buzz } from '@/lib/client/haptics';
 import { watchForNewDay } from '@/lib/client/new-day';
@@ -106,7 +107,8 @@ export function Game({ initialPuzzle }: Props) {
       try {
         const seen = state.rounds[roundIdx]?.fingerprint;
         const result = await submitAnswer(state.date, roundIdx + 1, choice, seen);
-        const next = applyResult(state, roundIdx, result);
+        // The game on screen, not `state`: a correction may have come in while this was checked.
+        const next = applyResult(gameRef.current ?? state, roundIdx, result);
         update(next);
         trackAnswered(next, roundIdx);
         if (!result.correct) buzz('wrong');
@@ -122,7 +124,9 @@ export function Game({ initialPuzzle }: Props) {
       } catch (e) {
         if (e instanceof RoundReplacedError) {
           const fresh = await fetchPuzzle(state.date).catch(() => null);
-          const r = fresh?.ok ? reconcile(state, fresh.puzzle.rounds) : undefined;
+          const r = fresh?.ok
+            ? reconcile(gameRef.current ?? state, fresh.puzzle.rounds)
+            : undefined;
           if (fresh?.ok && r?.restarted) {
             setPuzzle(fresh.puzzle);
             update(begin(r.state, fresh.puzzle));
@@ -155,10 +159,7 @@ export function Game({ initialPuzzle }: Props) {
       if (cancelled) return;
       setToday(local);
       if (!p) return setScreen(failed ? 'failed' : 'missing');
-      const loaded = loadGame(p.date);
-      const saved = loaded && (await withCorrections(loaded, p.rounds));
-      if (cancelled) return;
-      if (loaded && saved) saveCorrected(loaded, saved);
+      const saved = loadGame(p.date);
       // Not "no saved game": React can run this twice in development, and the first run saves.
       const first = isFirstVisit();
       // Return visits skip the splash; a first visit sees it and the how-to once.
@@ -173,11 +174,22 @@ export function Game({ initialPuzzle }: Props) {
       // A resumed round may be locked with no answer back yet: ask again.
       const r = state.rounds[state.current];
       if (r?.choice !== undefined && !r.result) void send(state, state.current, p.previousDate);
-      const found = p.previousDate && (await findEarlierCorrections(p.previousDate));
-      if (cancelled || !found) return;
-      found.save();
+
+      // The game is on screen, so mistakes found since the last visit can take their time.
+      void findCorrections(state, p.rounds).then((results) => {
+        if (cancelled || !results.length) return;
+        saveCorrections(p.date, results);
+        // Only what's on screen: saving this copy could undo what another tab has played since.
+        gameRef.current = applyCorrections(gameRef.current ?? state, results);
+        setGame(gameRef.current);
+        setStats(loadStats());
+      });
+      if (!p.previousDate) return;
+      const last = await findEarlierCorrections(p.previousDate);
+      if (cancelled || !last) return;
+      saveCorrections(last.date, last.results);
       setStats(loadStats());
-      setEarlier(found);
+      setEarlier(last);
     })();
     return () => {
       cancelled = true;
@@ -304,10 +316,10 @@ export function Game({ initialPuzzle }: Props) {
       )}
       {earlier && (
         <div role="status" className="max-w-md text-center text-sm text-silver-300">
-          {earlier.corrections.map((c) => (
-            <p key={c.round}>
-              Correction to #{earlier.puzzleNumber}, round {c.round}: {c.note} Everyone gets the
-              point.
+          {earlier.results.map((r) => (
+            <p key={r.round}>
+              Correction to #{earlier.puzzleNumber}, round {r.round}: {r.correction} Everyone gets
+              the point.
             </p>
           ))}
         </div>

@@ -7,6 +7,7 @@ import {
   displayedStreak,
   formatDuration,
   type GameState,
+  isFaulty,
   type PublicPuzzle,
   ROUNDS_PER_PUZZLE,
   roundOutcomes,
@@ -187,8 +188,8 @@ export function Results({ puzzle, game, stats, today, todayReady }: Props) {
         <ul className="flex flex-col gap-3">
           {puzzle.rounds.flatMap((r, ri) => {
             const play = game.rounds[ri];
-            // A replaced round's cards are gone, and a corrected round's may be wrong.
-            if (!play || wasReplaced(play, r) || play.result?.correction !== undefined) return [];
+            // A replaced round's cards are gone, and a faulty round's may be wrong.
+            if (!play || wasReplaced(play, r) || isFaulty(r)) return [];
             return (play.result?.truths ?? []).map((t) => (
               <li
                 key={`${ri}-${t.index}`}

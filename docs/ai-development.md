@@ -721,3 +721,9 @@ told what was wrong ([ADR 0021](adr/0021-corrections.md)). Two things came out o
   round can now also be corrected where it is.
 - **Most players would never have seen a correction.** They open each day once, and a fix usually comes
   after that. So the next day's page looks back at the last puzzle.
+
+A code review then found four faults, all in the browser code, and none caught by the tests. Three came
+from waiting for the server before showing a game that was already saved: the page could hang on
+"Loading", reload itself, or count a correction twice with two tabs open. The fourth was a false fact
+still listed under "Today you learned" when its note couldn't be loaded. Each now has a browser test that
+was seen to fail first.
