@@ -47,7 +47,7 @@ export async function handleReport(
   } catch (e) {
     // Driver errors can echo parts of the connection string: log only the error's class.
     console.error(`Could not store a problem report (${e instanceof Error ? e.name : 'unknown'})`);
-    await noteServerError('/api/report', e);
+    noteServerError('/api/report', e);
     return json({ error: 'Reports are unavailable right now' }, 503);
   }
   if (events && !lookup.puzzle.sample) {

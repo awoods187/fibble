@@ -1,4 +1,3 @@
-import { after } from 'next/server';
 import type { EventSink } from './event-service';
 import { captureQuietly, getEventSink } from './events';
 
@@ -25,15 +24,25 @@ export async function countServerError(
   await captureQuietly(sink, 'server_error', { route, kind });
 }
 
-/** Count an error once the reply has been sent. Await it, in case there's no reply to wait for. */
-export async function noteServerError(route: string, error: unknown): Promise<void> {
-  const sink = getEventSink();
-  if (!sink) return;
-  const count = () => countServerError(sink, route, error);
-  try {
-    after(count);
-  } catch {
-    // Next has already left the request behind.
-    await count();
+/** Where Vercel says how to stay awake. Next documents the first (its `after` page) and uses it. */
+const REQUEST_CONTEXTS = ['@next/request-context', '@vercel/request-context'].map(Symbol.for);
+type RequestContext = { get(): { waitUntil?(work: Promise<unknown>): void } | undefined };
+
+/**
+ * Ask Vercel to keep this server awake until `work` is done, without the reply waiting for it.
+ * Next's `after` would be simpler, but it throws in `onRequestError`: Next has left the request by
+ * then. Elsewhere nothing is needed, because the server doesn't stop between requests.
+ */
+function keepAwakeFor(work: Promise<unknown>): void {
+  const known = globalThis as { [key: symbol]: RequestContext | undefined };
+  for (const key of REQUEST_CONTEXTS) {
+    const context = known[key]?.get();
+    if (context?.waitUntil) return context.waitUntil(work);
   }
+}
+
+/** Count an error in the background. Nothing waits for it: a player may be waiting for the reply. */
+export function noteServerError(route: string, error: unknown): void {
+  const sink = getEventSink();
+  if (sink) keepAwakeFor(countServerError(sink, route, error));
 }

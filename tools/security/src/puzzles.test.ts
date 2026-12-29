@@ -116,19 +116,6 @@ describe('realPuzzleFiles', () => {
     expect((await realPuzzleFiles(dir)).sort()).toEqual(['changed.json', 'deleted.json']);
   });
 
-  it('can check only the next commit, whatever else is lying around', async () => {
-    await put('committed.json', day);
-    git('add', '.');
-    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x', '--no-verify');
-    await put('untracked.json', day);
-    await put('fixed-later.json', day);
-    await put('broken-later.json', {});
-    git('add', 'fixed-later.json', 'broken-later.json');
-    await put('fixed-later.json', {});
-    await put('broken-later.json', day);
-    expect(await realPuzzleFiles(dir, { staged: true })).toEqual(['fixed-later.json']);
-  });
-
   it('skips an ignored file until someone forces it in', async () => {
     await put('bank/2099-01-01.json', day);
     expect(await realPuzzleFiles(dir)).toEqual([]);

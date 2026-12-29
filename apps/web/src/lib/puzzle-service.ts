@@ -83,7 +83,7 @@ export async function withPreviousDate(
   } catch (e) {
     console.error(`No previous puzzle date (${e instanceof Error ? e.name : 'unknown error'})`);
     // Players won't notice, but streaks would break after the next gap.
-    await noteServerError('previous puzzle date', e);
+    noteServerError('previous puzzle date', e);
   }
   return toPublicPuzzle(puzzle, previous);
 }

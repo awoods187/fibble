@@ -112,7 +112,7 @@ ORDER BY latest DESC LIMIT 50;
 
 ## Alerts
 
-Two PostHog alerts and one uptime monitor, all on free plans ([ADR 0020](adr/0020-alerts.md)). Set
+Two PostHog alerts and two uptime monitors, all on free plans ([ADR 0020](adr/0020-alerts.md)). Set
 up [Analytics](#analytics) first.
 
 ### 1. New problem reports
@@ -132,7 +132,7 @@ up [Analytics](#analytics) first.
    - Value column `reports`, label column `latest`, **the first row**
    - **Threshold**, **has value**, **more than** `0`
    - **Hourly**, at minute `10`, so late events have arrived
-   - Notify yourself, and add your email address as a recipient
+   - Notify yourself: PostHog emails everyone an alert notifies
 
 The query covers the last full clock hour, so each report is in one email. PostHog emails after every
 check that finds something, and a longer period would repeat itself.
@@ -155,15 +155,21 @@ in Vercel. If one-off errors get noisy, raise `0`.
 
 ### 3. The site is down
 
-Add a monitor in a free uptime service, such as [Better Stack](https://betterstack.com/uptime) or
-[UptimeRobot](https://uptimerobot.com), with email alerts:
+Add two monitors in a free uptime service, such as [Better Stack](https://betterstack.com/uptime) or
+[UptimeRobot](https://uptimerobot.com), with email alerts. Check every 3 to 5 minutes, and alert when
+the status isn't 200:
 
-- **URL:** `https://<your-app>.vercel.app/api/health`
-- **Alert when:** the status isn't 200
-- **Check every:** 3 to 5 minutes. More often doesn't help, because the database is asked once an
-  hour.
+- `https://<your-app>.vercel.app/api/health`: the site and its database. A 503 means the database
+  isn't answering. It's asked once an hour, so checking more often doesn't help.
+- `https://<your-app>.vercel.app/about`: pages. They go through code that `/api/health` skips. Don't
+  use `/` for this: it wakes the database every time, which would use up Neon's free plan.
 
-`{"ok":true}` means the site and its database are up. A 503 means the database isn't answering.
+### If PostHog's free month runs out
+
+PostHog emails when 80% is used. Past the limit it drops events, so both of its alerts go quiet until
+the next month, even though reports are still stored. Until then, run the query in
+[Problem reports](#problem-reports) every day or two, and look at **Logs** in Vercel for errors.
+Removing `POSTHOG_KEY` to stop a flood of fake events turns these alerts off too.
 
 ### Check that they work
 

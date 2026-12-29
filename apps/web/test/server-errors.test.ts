@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Args = Parameters<Instrumentation.onRequestError>;
 
+// Vitest's types only allow names, but the global object takes symbols too.
+const NEXT_CONTEXT = Symbol.for('@next/request-context') as unknown as string;
+const VERCEL_CONTEXT = Symbol.for('@vercel/request-context') as unknown as string;
+
 const REQUEST: Args[1] = {
   path: '/api/puzzle/2026-11-24?from=secret-query',
   method: 'GET',
@@ -20,6 +24,10 @@ describe('server errors', () => {
   const send = vi.fn<typeof fetch>(async () => new Response('{}'));
   const sent = () => send.mock.calls.map((c) => JSON.parse(String(c[1]?.body)));
 
+  /** What Vercel was asked to stay awake for. */
+  const kept: Promise<unknown>[] = [];
+  const context = { waitUntil: (work: Promise<unknown>) => void kept.push(work) };
+
   /** Loads the modules afresh, like a new server. */
   const load = async (key = 'test-project') => {
     vi.resetModules();
@@ -33,6 +41,8 @@ describe('server errors', () => {
   beforeEach(() => {
     send.mockClear();
     vi.stubGlobal('fetch', send);
+    kept.length = 0;
+    vi.stubGlobal(NEXT_CONTEXT, { get: () => context });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -42,7 +52,7 @@ describe('server errors', () => {
 
   it("counts the route and the error's class, and nothing about the request", async () => {
     const { onRequestError } = await load();
-    await onRequestError(new TypeError('secret-host refused'), REQUEST, CONTEXT);
+    onRequestError(new TypeError('secret-host refused'), REQUEST, CONTEXT);
     expect(sent()).toMatchObject([
       { event: 'server_error', properties: { route: '/api/puzzle/[date]', kind: 'TypeError' } },
     ]);
@@ -51,8 +61,37 @@ describe('server errors', () => {
 
   it('copes with something thrown that is not an error', async () => {
     const { onRequestError } = await load();
-    await onRequestError('secret-host refused', REQUEST, CONTEXT);
+    onRequestError('secret-host refused', REQUEST, CONTEXT);
     expect(sent()[0].properties.kind).toBe('unknown');
+  });
+
+  it.each([NEXT_CONTEXT, VERCEL_CONTEXT])(
+    'keeps the server awake for a slow PostHog, without holding up the reply (%#)',
+    async (key) => {
+      vi.stubGlobal(NEXT_CONTEXT, undefined);
+      vi.stubGlobal(key, { get: () => context });
+      let reply = (_: Response) => {};
+      send.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
+      const { onRequestError } = await load();
+      expect(onRequestError(new Error('x'), REQUEST, CONTEXT)).toBeUndefined();
+
+      let done = false;
+      expect(kept).toHaveLength(1);
+      const finished = kept[0]!.then(() => (done = true));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(done).toBe(false);
+      reply(new Response('{}'));
+      await finished;
+    },
+  );
+
+  it('still counts where there is nothing to keep awake', async () => {
+    for (const value of [undefined, { get: () => undefined }, { get: () => ({}) }]) {
+      vi.stubGlobal(NEXT_CONTEXT, value);
+      send.mockClear();
+      (await load()).noteServerError('/', new Error('x'));
+      expect(sent()).toHaveLength(1);
+    }
   });
 
   it('counts the same error once a minute, and different ones separately', async () => {
@@ -73,10 +112,10 @@ describe('server errors', () => {
   it('is off without a key, and a bad key only turns it off', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const off = await load('');
-    await off.noteServerError('/', new Error('x'));
+    off.noteServerError('/', new Error('x'));
     expect(log).not.toHaveBeenCalled();
     const bad = await load('op://Private/x/y');
-    await bad.noteServerError('/', new Error('x'));
+    bad.noteServerError('/', new Error('x'));
     expect(log.mock.calls).toEqual([['Counting is off: MissingSecretError']]);
     expect(send).not.toHaveBeenCalled();
   });
@@ -85,7 +124,8 @@ describe('server errors', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     send.mockRejectedValueOnce(new TypeError('secret-key refused'));
     const { noteServerError } = await load();
-    await noteServerError('/', new Error('x'));
+    noteServerError('/', new Error('x'));
+    await Promise.all(kept);
     expect(log.mock.calls).toEqual([['Event not counted: TypeError']]);
   });
 });

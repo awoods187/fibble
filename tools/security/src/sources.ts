@@ -25,11 +25,6 @@ export function committableFiles(root: string): string[] {
   return nulList(git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']));
 }
 
-/** Files the next commit would add or change. */
-export function stagedFiles(root: string): string[] {
-  return nulList(git(root, ['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR']));
-}
-
 /** The version of a file the next commit would contain, or undefined if git isn't tracking it. */
 export function stagedText(root: string, name: string): string | undefined {
   const tracked = git(root, ['ls-files', '-z', '--cached', '--', `:(literal)${name}`]).length > 0;
@@ -60,7 +55,10 @@ export async function scanSource(
     return { files, findings };
   }
 
-  const names = source.kind === 'repo' ? committableFiles(source.root) : stagedFiles(source.root);
+  const names =
+    source.kind === 'repo'
+      ? committableFiles(source.root)
+      : nulList(git(source.root, ['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR']));
 
   for (const name of names) {
     let buf: Buffer;
