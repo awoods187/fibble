@@ -61,7 +61,7 @@ describe('example-v1 prompts', () => {
     '%s renders with every variable it uses',
     async (name) => {
       const p = await loadPrompt(EXAMPLE_PROMPTS_DIR, name);
-      const user = render(p.user, { statement: 's', evidence: 'e' });
+      const user = render(p.user, { statement: 's', evidence_items: 'e' });
       expect(`${p.system}${user}`).not.toMatch(/\{\{/);
     },
   );

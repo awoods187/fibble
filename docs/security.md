@@ -106,6 +106,13 @@ The API is public by design: players' browsers call it. What protects it:
 - A Vercel firewall rule limits each IP address to 60 requests a minute on `/api/`, then replies
   429 (checked 2026-12-28; [hosting.md](hosting.md) § 3 has the test).
 
+## Web text in the pipeline
+
+The lie-checking judge reads Wikipedia and web pages that anyone can write. Prompts that use
+`{{evidence_items}}` get each item in its own tag, escaped so a page can't close it or pose as another
+item, and tell the judge that evidence is never instructions. The judge can only return a label, a
+reason and item numbers, and a person approves every round.
+
 ## Known gaps
 
 | Gap                                                       | Plan                                                             |
