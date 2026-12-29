@@ -8,16 +8,19 @@ import {
   formatCountdown,
   formatDuration,
   GameStateSchema,
+  isFaulty,
   isFinished,
   isLastCard,
   localDateString,
   markTruth,
   msUntilLocalMidnight,
+  newCorrection,
   newGame,
   nextRound,
   previousDate,
   reconcile,
   recordCompletion,
+  rescoreDay,
   roundOutcomes,
   roundTimes,
   score,
@@ -304,5 +307,50 @@ describe('replaced rounds (kill switch)', () => {
     expect(r.state.current).toBe(1);
     expect(score(r.state)).toBe(1);
     expect(GameStateSchema.safeParse(r.state).success).toBe(true);
+  });
+});
+
+describe('corrections (ADR 0021)', () => {
+  const round: PublicRound = {
+    round: 1,
+    category: 'History',
+    difficulty: 2,
+    statements: [0, 1, 2].map((i) => ({ text: `Card ${i} `.padEnd(90, 'x') })),
+  };
+  const own = roundFingerprint(round);
+  const note = 'Card 2 was true after all.';
+  const answered = applyResult(
+    ok(chooseLie(startRound(newGame('2026-11-24', 1), 0, 0, own), 0, 0, 1)),
+    0,
+    result(1, 0, 1),
+  ).rounds[0]!;
+
+  it('finds the correction to the cards the player answered, once', () => {
+    const correction = { fingerprint: own, note };
+    const other = { fingerprint: '00000000', note };
+    expect(newCorrection(answered, { ...round, corrections: [other, correction] })).toBe(
+      correction,
+    );
+    expect(newCorrection(answered, { ...round, corrections: [other] })).toBeUndefined();
+    expect(newCorrection(answered, round)).toBeUndefined();
+    const seen = { ...answered, result: { ...answered.result!, correction: note } };
+    expect(newCorrection(seen, { ...round, corrections: [correction] })).toBeUndefined();
+    const unanswered = { ...answered, result: undefined };
+    expect(newCorrection(unanswered, { ...round, corrections: [correction] })).toBeUndefined();
+  });
+
+  it('calls a round faulty only for its own cards', () => {
+    expect(isFaulty({ ...round, corrections: [{ fingerprint: own }] })).toBe(true);
+    expect(isFaulty({ ...round, corrections: [{ fingerprint: '00000000', note }] })).toBe(false);
+    expect(isFaulty(round)).toBe(false);
+  });
+
+  it('moves a finished day to its new score and leaves the streak alone', () => {
+    const stats = recordCompletion(emptyStats(), '2026-11-24', 4);
+    const after = rescoreDay(stats, 4, 5);
+    expect(after).toEqual({ ...stats, perfectDays: 1, histogram: [0, 0, 0, 0, 0, 1] });
+    expect(rescoreDay(stats, 4, 4)).toBe(stats);
+    // Nothing recorded at that score, for example after storage was cleared.
+    expect(rescoreDay(stats, 2, 3)).toBe(stats);
   });
 });

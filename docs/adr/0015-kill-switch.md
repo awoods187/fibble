@@ -1,6 +1,6 @@
 # ADR 0015: The kill switch
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0021](0021-corrections.md) changes what players who already answered see.
 - **Date:** 2026-12-28
 
 ## Context

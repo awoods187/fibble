@@ -5,6 +5,7 @@ import {
   CATEGORIES,
   chooseLie,
   type GameState,
+  isFaulty,
   isFinished,
   type LieIndex,
   localDateString,
@@ -27,6 +28,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RoundProgress } from '@/components/RoundProgress';
 import { trackAnswered, trackFinished, trackStarted } from '@/lib/client/analytics';
 import { fetchPuzzle, RoundReplacedError, submitAnswer } from '@/lib/client/api';
+import {
+  type EarlierCorrections,
+  findEarlierCorrections,
+  saveCorrected,
+  withCorrections,
+} from '@/lib/client/corrections';
 import { buzz } from '@/lib/client/haptics';
 import { watchForNewDay } from '@/lib/client/new-day';
 import {
@@ -72,6 +79,8 @@ export function Game({ initialPuzzle }: Props) {
   const [error, setError] = useState<string | null>(null);
   /** The round (0-4) that was replaced while the player was on it, to say so. */
   const [replaced, setReplaced] = useState<number | null>(null);
+  /** Mistakes found in the last puzzle since the player finished it. */
+  const [earlier, setEarlier] = useState<EarlierCorrections | null>(null);
   /** Today's puzzle is out, but this page is still open on an older one. */
   const [todayReady, setTodayReady] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -146,7 +155,10 @@ export function Game({ initialPuzzle }: Props) {
       if (cancelled) return;
       setToday(local);
       if (!p) return setScreen(failed ? 'failed' : 'missing');
-      const saved = loadGame(p.date);
+      const loaded = loadGame(p.date);
+      const saved = loaded && (await withCorrections(loaded, p.rounds));
+      if (cancelled) return;
+      if (loaded && saved) saveCorrected(loaded, saved);
       // Not "no saved game": React can run this twice in development, and the first run saves.
       const first = isFirstVisit();
       // Return visits skip the splash; a first visit sees it and the how-to once.
@@ -161,6 +173,11 @@ export function Game({ initialPuzzle }: Props) {
       // A resumed round may be locked with no answer back yet: ask again.
       const r = state.rounds[state.current];
       if (r?.choice !== undefined && !r.result) void send(state, state.current, p.previousDate);
+      const found = p.previousDate && (await findEarlierCorrections(p.previousDate));
+      if (cancelled || !found) return;
+      found.save();
+      setStats(loadStats());
+      setEarlier(found);
     })();
     return () => {
       cancelled = true;
@@ -285,6 +302,16 @@ export function Game({ initialPuzzle }: Props) {
       {puzzle.sample && (
         <p className="font-mono text-xs tracking-stamp text-silver-500">SAMPLE PUZZLE</p>
       )}
+      {earlier && (
+        <div role="status" className="max-w-md text-center text-sm text-silver-300">
+          {earlier.corrections.map((c) => (
+            <p key={c.round}>
+              Correction to #{earlier.puzzleNumber}, round {c.round}: {c.note} Everyone gets the
+              point.
+            </p>
+          ))}
+        </div>
+      )}
       {todayReady && !done && (
         <p role="status" className="text-center text-sm text-silver-300">
           A new Fibble is ready. Finish this one, or{' '}
@@ -324,6 +351,12 @@ export function Game({ initialPuzzle }: Props) {
             {replaced === n && !play.result && (
               <p role="status" className="max-w-md text-center text-sm text-silver-300">
                 We found a problem with this round and replaced it. Here’s a new one.
+              </p>
+            )}
+            {isFaulty(round) && !play.result && (
+              <p role="status" className="max-w-md text-center text-sm text-silver-300">
+                We found a mistake in this round, so everyone gets the point. You’ll see what it was
+                after you answer.
               </p>
             )}
             {play.result ? (

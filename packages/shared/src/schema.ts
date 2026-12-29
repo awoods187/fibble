@@ -45,6 +45,19 @@ export const StatementSchema = z.strictObject({
 
 export const LieIndexSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
 
+/** `roundFingerprint` of the cards the player saw, so a replaced round is noticed (ADR 0015). */
+export const FingerprintSchema = z.string().regex(/^[0-9a-f]{8}$/);
+
+/**
+ * A mistake found after a round went live (ADR 0021). Everyone who answered the cards with this
+ * fingerprint gets the point and can read the note. They're either the round's own cards, or ones
+ * the kill switch has replaced.
+ */
+export const CorrectionSchema = z.strictObject({
+  fingerprint: FingerprintSchema,
+  note: z.string().trim().min(1).max(EXPANSION_MAX_LENGTH),
+});
+
 export const RoundSchema = z
   .strictObject({
     category: z.enum(CATEGORY_NAMES),
@@ -53,6 +66,7 @@ export const RoundSchema = z
     lieIndex: LieIndexSchema,
     /** The "why it sounded true" line shown on the FIB card. */
     lieNote: z.string().trim().min(1).max(EXPANSION_MAX_LENGTH),
+    corrections: z.array(CorrectionSchema).min(1).optional(),
   })
   .superRefine((round, ctx) => {
     round.statements.forEach((statement, i) => {
@@ -118,12 +132,16 @@ export const PublicStatementSchema = z.strictObject({
   text: StatementSchema.shape.text,
 });
 
+/** The note is left out while its cards can still be answered, because it can give the lie away. */
+export const PublicCorrectionSchema = CorrectionSchema.partial({ note: true });
+
 export const PublicRoundSchema = z.strictObject({
   /** 1-based round number, used in the answer URL. */
   round: z.int().min(1).max(ROUNDS_PER_PUZZLE),
   category: z.enum(CATEGORY_NAMES),
   difficulty: z.int().min(1).max(5),
   statements: z.array(PublicStatementSchema).length(STATEMENTS_PER_ROUND),
+  corrections: z.array(PublicCorrectionSchema).min(1).optional(),
 });
 
 /** The puzzle as served by GET /api/puzzle/[date]: no answers, notes or sources. */
@@ -137,9 +155,6 @@ export const PublicPuzzleSchema = z.strictObject({
 });
 
 /* ---------- Answer endpoint ---------- */
-
-/** `roundFingerprint` of the cards the player saw, so a replaced round is noticed (ADR 0015). */
-export const FingerprintSchema = z.string().regex(/^[0-9a-f]{8}$/);
 
 export const AnswerRequestSchema = z.strictObject({
   choice: LieIndexSchema,
@@ -156,7 +171,10 @@ export const RevealedTruthSchema = z.strictObject({
 export const AnswerResultSchema = z.strictObject({
   round: z.int().min(1).max(ROUNDS_PER_PUZZLE),
   choice: LieIndexSchema,
+  /** Whether the player gets the point: they found the lie, or the round was faulty. */
   correct: z.boolean(),
+  /** What was wrong with the round, if it was faulty (ADR 0021). */
+  correction: z.string().optional(),
   lieIndex: LieIndexSchema,
   lieNote: z.string(),
   truths: z.array(RevealedTruthSchema).length(STATEMENTS_PER_ROUND - 1),
@@ -239,9 +257,11 @@ export type PuzzleDate = z.infer<typeof PuzzleDateSchema>;
 export type Source = z.infer<typeof SourceSchema>;
 export type Statement = z.infer<typeof StatementSchema>;
 export type LieIndex = z.infer<typeof LieIndexSchema>;
+export type Correction = z.infer<typeof CorrectionSchema>;
 export type Round = z.infer<typeof RoundSchema>;
 export type Puzzle = z.infer<typeof PuzzleSchema>;
 export type PublicStatement = z.infer<typeof PublicStatementSchema>;
+export type PublicCorrection = z.infer<typeof PublicCorrectionSchema>;
 export type PublicRound = z.infer<typeof PublicRoundSchema>;
 export type PublicPuzzle = z.infer<typeof PublicPuzzleSchema>;
 export type AnswerRequest = z.infer<typeof AnswerRequestSchema>;

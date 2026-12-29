@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PuzzleStore } from '@fibble/db';
-import { type Puzzle, PuzzleSchema, type Round, RoundSchema } from '@fibble/shared';
+import { ownCorrection, type Puzzle, PuzzleSchema, type Round, RoundSchema } from '@fibble/shared';
 import { z } from 'zod';
 import { canonical } from '../publish/plan';
 import { type ApprovedRound, ApprovedRoundSchema } from '../review/schemas';
-import { planSwap, type SwapPlan } from './swap';
+import { type KeepPlan, planKeep, planSwap, sameRound, type SwapPlan } from './swap';
 
 interface Folder<T> {
   items: { file: string; value: T }[];
@@ -88,7 +88,11 @@ export interface KillSwitchOptions {
   date: string;
   round: number;
   spareId?: string;
+  /** Leave the round up and only correct it, for when there's no spare (ADR 0021). */
+  keep?: boolean;
   reason: string;
+  /** What was wrong, in the words players will read. */
+  note: string;
   /** Write the swap. Without it, only plan. */
   apply: boolean;
   now: Date;
@@ -96,26 +100,29 @@ export interface KillSwitchOptions {
   wait?: () => Promise<void>;
 }
 
+/** What will go live. Only a swap has a spare. */
+export type LivePlan = (SwapPlan & { ok: true }) | (KeepPlan & { ok: true });
+
 export type KillSwitchResult =
   | { status: 'refused'; reason: string; notices: string[] }
-  | { status: 'planned'; plan: SwapPlan & { ok: true }; notices: string[] }
+  | { status: 'planned'; plan: LivePlan; notices: string[] }
   /**
    * The connection failed and the swap hasn't shown up, but still might. The log entry is kept, and
    * running the same command again finishes or retries it.
    */
   | {
       status: 'unknown';
-      plan: SwapPlan & { ok: true };
+      plan: LivePlan;
       error: string;
       logFile: string;
       notices: string[];
     }
-  /** The spare was already live from an interrupted run; the local records are now caught up. */
+  /** The change was already live from an interrupted run; the local records are now caught up. */
   | { status: 'finished'; live: Round; warnings: string[]; notices: string[] }
   /** Live. `warnings` lists any local record that still needs fixing by hand. */
   | {
-      status: 'swapped';
-      plan: SwapPlan & { ok: true };
+      status: 'live';
+      plan: LivePlan;
       logFile: string;
       warnings: string[];
       notices: string[];
@@ -153,7 +160,7 @@ async function writeWhole(file: string, value: unknown): Promise<void> {
 const sleep = () => new Promise<void>((done) => setTimeout(done, 2000));
 
 /**
- * Replace one live round. The log entry is written first, so no failure can lose which round was
+ * Replace or correct one live round. The log entry is written first, so no failure can lose which round was
  * removed and why. Then the database, because that's what players see, and only if the day is
  * still exactly what was read. The bank file and the used spare follow. A run that was cut off can
  * be repeated: it finishes what's left.
@@ -174,6 +181,7 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
   for (const bad of [...spareFolder.bad, ...bankFolder.bad, ...removedFolder.bad]) {
     notices.push(`skipped, so not checked for repeats: ${bad}`);
   }
+  if (o.keep && o.spareId) return refused('a round that stays up needs no spare');
   if (!bankFolder.items.length) return refused(`there are no readable days in ${o.bankDir}`);
   const spares = spareFolder.items.map((i) => ({ file: i.file, spare: i.value }));
   const bank = bankFolder.items.map((i) => i.value);
@@ -182,20 +190,21 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
   const banked = bank.find((p) => p.date === o.date);
 
   const stamp = o.now.toISOString().replace(/[:.]/g, '-');
-  const logFile = join(o.logDir, `swap-${o.date}-round-${o.round}-${stamp}.json`);
-  const record = (removed: Round, replacement: ApprovedRound) =>
-    writeWhole(logFile, {
-      swappedAt: o.now.toISOString(),
-      date: o.date,
-      round: o.round,
-      reason: o.reason,
-      removed,
-      replacement,
-    });
+  // Only `swap-` files list removed rounds: one that stayed up is still in the bank.
+  const kind = o.keep ? 'correction' : 'swap';
+  const logFile = join(o.logDir, `${kind}-${o.date}-round-${o.round}-${stamp}.json`);
+  const about = { date: o.date, round: o.round, reason: o.reason, note: o.note };
+  const record = (faulty: Round, replacement?: ApprovedRound) =>
+    writeWhole(
+      logFile,
+      replacement
+        ? { swappedAt: o.now.toISOString(), ...about, removed: faulty, replacement }
+        : { correctedAt: o.now.toISOString(), ...about, corrected: faulty },
+    );
 
   const warnings: string[] = [];
-  /** Once a swap is live: make the bank match, and only then take the used spare out. */
-  const catchUp = async (live: Puzzle, spareFile: string) => {
+  /** Once a change is live: make the bank match, and only then take a used spare out. */
+  const catchUp = async (live: Puzzle, spareFile?: string) => {
     try {
       if (!banked) throw new Error(`${bankFile} is missing or can't be read`);
       const others = (p: Puzzle) =>
@@ -209,6 +218,7 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
       warnings.push(`bank file not updated: ${safeMessage(e)}. Then run the same command again`);
       return;
     }
+    if (!spareFile) return;
     await rm(spareFile, { force: true }).catch((e: unknown) => {
       warnings.push(`used spare not removed: ${safeMessage(e)}`);
     });
@@ -218,13 +228,13 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
   // finishes its records; naming another spare replaces it like any live round.
   const live = PuzzleSchema.safeParse(stored);
   const liveRound = live.success ? live.data.rounds[o.round - 1] : undefined;
-  const landed = liveRound && spares.find((s) => canonical(s.spare.round) === canonical(liveRound));
+  const landed = liveRound && spares.find((s) => sameRound(s.spare.round, liveRound));
   if (live.success && liveRound && landed) {
     const id = landed.spare.roundId;
     if (o.apply && o.spareId === id) {
       if (!removedFolder.items.some((i) => i.value.replacement?.roundId === id)) {
         const old = banked?.rounds[o.round - 1];
-        if (old && canonical(old) !== canonical(liveRound)) {
+        if (old && !sameRound(old, liveRound)) {
           try {
             await record(old, landed.spare);
           } catch (e) {
@@ -243,31 +253,40 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
     );
   }
 
-  const plan = planSwap({
-    date: o.date,
-    round: o.round,
-    stored,
-    spares: spares.map((s) => s.spare),
-    bank,
-    removed: removedFolder.items.map((i) => i.value.removed),
-    spareId: o.spareId,
-    now: o.now,
-  });
+  // The same goes for a correction that's already live.
+  if (o.keep && live.success && liveRound && ownCorrection(liveRound) === o.note) {
+    if (!o.apply) {
+      return refused('this correction is already live. To finish its records, add --apply');
+    }
+    await catchUp(live.data);
+    return { status: 'finished', live: liveRound, warnings, notices };
+  }
+
+  const change = { date: o.date, round: o.round, note: o.note, stored, now: o.now };
+  const plan = o.keep
+    ? planKeep(change)
+    : planSwap({
+        ...change,
+        spares: spares.map((s) => s.spare),
+        bank,
+        removed: removedFolder.items.map((i) => i.value.removed),
+        spareId: o.spareId,
+      });
   if (!plan.ok) return refused(plan.reason);
   notices.push(...plan.notices);
   if (!o.apply) return { status: 'planned', plan, notices };
   const used = spares.find((s) => s.spare.roundId === o.spareId);
-  if (!used) return refused('name the spare to use when applying');
+  if (!o.keep && !used) return refused('name the spare to use when applying');
 
   try {
     await record(plan.before, plan.spare);
   } catch (e) {
     return refused(`the review log can't be written: ${safeMessage(e)}`);
   }
-  /** The swap certainly didn't happen, so its log entry goes. */
+  /** The change certainly didn't happen, so its log entry goes. */
   const undone = async (reason: string) => {
     await rm(logFile, { force: true }).catch(() => {
-      notices.push(`delete ${logFile}: it records a swap that didn't happen`);
+      notices.push(`delete ${logFile}: it records a change that didn't happen`);
     });
     return refused(reason);
   };
@@ -283,8 +302,8 @@ export async function runKillSwitch(o: KillSwitchOptions): Promise<KillSwitchRes
     if (!replaced) return { status: 'unknown', plan, error, logFile, notices };
   }
   if (!replaced) return undone(`${o.date} changed while this ran: do a new dry run`);
-  await catchUp(plan.puzzle, used.file);
-  return { status: 'swapped', plan, logFile, warnings, notices };
+  await catchUp(plan.puzzle, used?.file);
+  return { status: 'live', plan, logFile, warnings, notices };
 }
 
 /** Look at the day a few times after a lost connection: is the new version live? */

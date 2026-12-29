@@ -37,15 +37,16 @@ flowchart LR
   end
 
   B -->|"nightly publish job"| DB
-  B -.->|"kill switch: swap a live round"| DB
+  B -.->|"kill switch: fix a live round"| DB
 ```
 
 Answers never reach the client before the player picks a card: the puzzle endpoint
 returns only statement text, and the answer endpoint reveals one round at a time.
 
 **When a round is wrong:** every revealed card has a "Report a problem" button. If a report is
-confirmed, `pnpm kill-switch` swaps the live round for an approved spare
-([ADR 0015](docs/adr/0015-kill-switch.md)).
+confirmed, `pnpm kill-switch` swaps the live round for an approved spare, or corrects it where it is
+([ADR 0015](docs/adr/0015-kill-switch.md)). Everyone who answered it gets the point, and a note saying
+what was wrong ([ADR 0021](docs/adr/0021-corrections.md)).
 
 ## How the lies are made
 
@@ -106,7 +107,7 @@ pnpm dev                # http://localhost:3000 shows a sample round
 | `pnpm review`           | Stage 7: offline review page, then apply the decisions                   |
 | `pnpm build-days`       | Turn approved rounds into bank days                                      |
 | `pnpm spares`           | Set approved rounds aside for the kill switch                            |
-| `pnpm kill-switch`      | Replace a live round with a spare; dry run by default                    |
+| `pnpm kill-switch`      | Swap or correct a live round; dry run by default                         |
 | `pnpm rating`           | Offline human rating page, and a human-vs-model report                   |
 | `pnpm publish-days`     | Publish today through today + 3 to Postgres ([hosting](docs/hosting.md)) |
 | `pnpm db:check`         | Check a database role's connection and privileges                        |

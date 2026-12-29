@@ -35,8 +35,18 @@ export function Reveal({ date, round, result, isLast, onNext }: Props) {
         role="status"
         className={`font-display text-2xl font-semibold ${result.correct ? 'text-silver-100' : 'text-fib'}`}
       >
-        {result.correct ? '✓ You found it' : '✗ Fibbed!'}
+        {result.correction !== undefined
+          ? '✓ Everyone gets this point'
+          : result.correct
+            ? '✓ You found it'
+            : '✗ Fibbed!'}
       </h3>
+      {result.correction !== undefined && (
+        <p className="max-w-md text-center text-sm text-silver-100">
+          <span className="text-silver-500">Correction: </span>
+          {result.correction}
+        </p>
+      )}
       <div className="grid w-full gap-3 md:grid-cols-3">
         {round.statements.map((s, i) => {
           const isLie = i === result.lieIndex;

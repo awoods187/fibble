@@ -706,3 +706,18 @@ work "planned", cut `.gitignore` from 197 lines, mostly boilerplate, to 51, and 
   paths. Node's crash reports stayed ignored because they include every environment variable.
 - **An empty setting isn't an unset one.** `.env.example` was missing `FIBBLE_CONTENT_DIR`, but
   copying an empty value would have left local play with no puzzles, so it's commented out.
+
+## Session 13 (2026-12-29): Corrections
+
+Andy tested the live game's analytics and nothing arrived. The cause was Andy's browser's Do Not Track
+setting, which the game respects, not a bug. Claude found it by playing the live site in a clean browser
+with the event requests blocked, which showed all 7 being sent, then asking Andy to read a few values
+from that browser's console.
+
+Andy then settled the PRD's open question about faulty rounds: everyone gets the point, and players are
+told what was wrong ([ADR 0021](adr/0021-corrections.md)). Two things came out of reading the code first:
+
+- **The kill switch couldn't have fixed anything.** It needs a spare round, and there are none. So a
+  round can now also be corrected where it is.
+- **Most players would never have seen a correction.** They open each day once, and a fix usually comes
+  after that. So the next day's page looks back at the last puzzle.
