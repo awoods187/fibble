@@ -66,8 +66,17 @@ op read "op://Private/fibble-neon-publisher/connection string" \
    Preview deployments get no database, so they serve the sample days, and count nothing.
 
 4. **Deploy.** Vercel's default is Node 26, which matches `.nvmrc`.
-5. **Firewall:** add a rate-limit rule on paths starting with `/api/` (for example 60
-   requests a minute per IP), if your plan includes one.
+5. **Firewall → Configure → New Rule:** if Request Path starts with `/api/`, then Rate Limit, Fixed
+   Window, 60 seconds, 60 requests, by IP, Too Many Requests (429). Save it, then **Review Changes →
+   Publish**: saving alone doesn't turn it on. The Hobby plan includes one such rule.
+
+   To check it, ask for a day that doesn't exist 210 times. Expect about 60 `404`s and the rest
+   `429`; your own connection is blocked for up to a minute.
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' \
+     "https://fibble-amber.vercel.app/api/puzzle/2000-01-01?n=[1-210]" | sort | uniq -c
+   ```
 
 ## 4. Publishing
 

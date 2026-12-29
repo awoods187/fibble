@@ -86,6 +86,5 @@ From batch 1 (2026-12-28) unless noted.
   (GitHub → Settings → Branches).
 - Domain: `fibble.app` doesn't serve the game. Shared results link to whichever site they came
   from, so pick a domain before sharing widely.
-- Rate limit: check that Vercel's firewall rule on `/api/` is on (hosting.md § 3).
 - Review batch 2 when it's ready.
 - Trademark search for "Fibble" (PRD risk, still open).

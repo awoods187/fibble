@@ -77,13 +77,14 @@ The API is public by design: players' browsers call it. What protects it:
   baseline policy. The service worker (`public/sw.js`) never caches the API.
 - `robots.txt` keeps all crawlers off `/api/` and blocks AI training crawlers site-wide;
   `ai.txt` and `llms.txt` ask agents not to fetch or reveal answers. These are voluntary.
+- A Vercel firewall rule limits each IP address to 60 requests a minute on `/api/`, then replies
+  429 (checked 2026-12-28; [hosting.md](hosting.md) § 3 has the test).
 
 ## Known gaps
 
 | Gap                                                       | Plan                                                             |
 | --------------------------------------------------------- | ---------------------------------------------------------------- |
 | Anyone can POST every choice to a round and learn the lie | One graded answer per round per player, once the database exists |
-| No rate limiting                                          | Vercel firewall rate limit on `/api/*` at first deploy           |
 | `fibble-content` `main` isn't protected (GitHub Free)     | GitHub Pro, or keep the honor system                             |
 | `robots.txt`, `ai.txt` and `llms.txt` can be ignored      | Rate limiting and bot rules at the edge                          |
 
