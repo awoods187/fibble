@@ -14,6 +14,12 @@ describe('FileContentSource', () => {
     expect(puzzle?.rounds).toHaveLength(5);
   });
 
+  it('finds the last day before a date, across gaps', async () => {
+    expect(await exampleSource().previousDate('2026-11-25')).toBe('2026-11-24');
+    expect(await exampleSource().previousDate('2026-12-25')).toBe('2026-11-26');
+    expect(await exampleSource().previousDate('2026-11-24')).toBeNull();
+  });
+
   it('returns null for a missing day', async () => {
     expect(await exampleSource().getPuzzle('2030-01-01')).toBeNull();
   });

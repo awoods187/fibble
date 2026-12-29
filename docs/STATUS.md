@@ -9,16 +9,17 @@ _Last updated: 2026-12-28._
 
 **Phase:** private launch. **Fibble #1 is 2026-12-29,** live at https://fibble-amber.vercel.app.
 
-**Most urgent:** the bank ends on 2027-01-01, so batch 2 has to be reviewed and merged by then.
+**Most urgent:** the bank ends on 2027-01-02 and new content is paused. From 2027-01-03 the site says
+there's no Fibble today, and streaks are kept ([ADR 0019](adr/0019-days-without-a-puzzle.md)).
 
-| Area               | State                                                                                                                                                                                                                                                |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repos              | `fibble` (public, `main` protected, CI required) · `fibble-content` (private, honor-system merges on GitHub Free)                                                                                                                                    |
-| Security           | Keyless Claude auth; secret scanning (GitHub on public, `check:secrets` + pre-commit hook on private); SHA-pinned actions; security headers; banned-topic filter ([security.md](security.md))                                                        |
-| Web app            | Full day by swipe, tap, keys or list view; flip reveal; results; share; streaks; haptics. Installable PWA with an offline page, About page with attribution, nonce-based CSP. Problem reports; anonymous PostHog counts, on in production (ADR 0016) |
-| Content in `bank/` | 4 days, 2026-12-29 to 2027-01-01 (batch 1). `spares/` is empty, so the kill switch has nothing to swap in yet                                                                                                                                        |
-| Hosting            | Live on Vercel, reading published days from Neon as `fibble_reader` (ADR 0012)                                                                                                                                                                       |
-| Publishing         | Nightly job in `fibble-content` publishes today through today + 3, and fails when fewer than 3 days are left in the bank. Its first real run is due the night of 2026-12-28                                                                          |
+| Area               | State                                                                                                                                                                                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repos              | `fibble` (public, `main` protected, CI required) · `fibble-content` (private, honor-system merges on GitHub Free)                                                                                                                                                                                                             |
+| Security           | Keyless Claude auth; secret scanning (GitHub on public, `check:secrets` + pre-commit hook on private); SHA-pinned actions; security headers; banned-topic filter ([security.md](security.md))                                                                                                                                 |
+| Web app            | Full day by swipe, tap, keys or list view; flip reveal; results; share; streaks; haptics. Installable PWA with an offline page, About page with attribution, nonce-based CSP. Problem reports; anonymous PostHog counts, on in production (ADR 0016). A page left open moves to the new day; shared links show a preview card |
+| Content in `bank/` | 5 days, 2026-12-29 to 2027-01-02 (batch 1, and 3 rounds of batch 2). `spares/` is empty, so the kill switch has nothing to swap in yet                                                                                                                                                                                        |
+| Hosting            | Live on Vercel, reading published days from Neon as `fibble_reader` (ADR 0012)                                                                                                                                                                                                                                                |
+| Publishing         | Nightly job in `fibble-content` publishes today through today + 3, and fails when fewer than 3 days are left in the bank. Its first real run is due the night of 2026-12-28                                                                                                                                                   |
 
 ## Pipeline
 
@@ -55,7 +56,7 @@ From batch 1 (2026-12-28) unless noted.
 
 ## Open problems
 
-1. **Content runs out after 2027-01-01.** The PRD wants 28 days ahead.
+1. **Content runs out after 2027-01-02.** The PRD wants 28 days ahead.
 2. **No spares.** A confirmed report can't be fixed by a swap until some are set aside.
 3. **Science limits each batch.** Only 4 Science rounds were approved, which capped batch 1 at 4
    days. Geography also had 4.
@@ -73,7 +74,7 @@ From batch 1 (2026-12-28) unless noted.
 
 ## Next
 
-1. **Batch 2:** more Science and Geography, plus enough extra rounds for spares.
+1. **Batch 2, when content resumes:** more Science and Geography, plus enough extra rounds for spares.
 2. **Confirm the first nightly publish** added 2027-01-01.
 3. **Test on production:** send one problem report, and do a kill switch dry run.
 4. **Global stats** (PRD F20) once there are players.

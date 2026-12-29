@@ -32,4 +32,8 @@ export class FileContentSource implements ContentSource {
       .filter((d): d is string => d !== undefined && isValidDateString(d))
       .sort();
   }
+
+  async previousDate(date: string): Promise<string | null> {
+    return (await this.listDates()).findLast((d) => d < date) ?? null;
+  }
 }

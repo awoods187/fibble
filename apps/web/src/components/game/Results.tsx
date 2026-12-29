@@ -20,19 +20,22 @@ import { useState } from 'react';
 import { trackShared, trackSourceOpened } from '@/lib/client/analytics';
 import { Countdown } from './Countdown';
 import { HapticsToggle } from './HapticsToggle';
+import { TodayReady } from './TodayReady';
 
 interface Props {
   puzzle: PublicPuzzle;
   game: GameState;
   stats: Stats;
   today: string;
+  /** A newer puzzle came out while this page was open. */
+  todayReady: boolean;
 }
 
 /**
  * Results (PRD section 3 and F6–F9): score, the per-round grid, time, streaks and the
  * histogram, the day's ten true facts ("Today you learned"), Share, and the countdown.
  */
-export function Results({ puzzle, game, stats, today }: Props) {
+export function Results({ puzzle, game, stats, today, todayReady }: Props) {
   const total = score(game);
   const outcomes = roundOutcomes(game);
   const times = roundTimes(game);
@@ -122,7 +125,7 @@ export function Results({ puzzle, game, stats, today }: Props) {
             {shareText}
           </pre>
         )}
-        <Countdown />
+        {todayReady ? <TodayReady /> : <Countdown />}
         <HapticsToggle />
       </div>
 

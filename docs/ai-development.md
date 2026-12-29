@@ -587,3 +587,17 @@ A separate review then found seven ways the matcher misread places, and reading 
 in the ADR: that missing small towns was harmless because lies would be missed too. Lies were being
 told to name no place at all, so an unfamiliar town would have meant "true". Lies can now be planned
 with a little-known place. Each finding has tests.
+
+### Follow-up: a check of the whole app
+
+Claude compared the PRD and the todo list with the code and the live site, and reading `Game.tsx`
+turned up two faults on neither list. The game picked its day once, on load, so a page left open
+stayed on the old day after midnight. And a day with no puzzle would have reset every streak
+([ADR 0019](adr/0019-days-without-a-puzzle.md)). Shared links also had no preview card.
+
+The first idea was to move an open page on at midnight. That would pull cards away from someone
+still playing, and cost them the streak they were finishing. So the page moves on when the player
+comes back to it, and otherwise offers the new day.
+
+Checked in headless Chrome with a simulated clock, running one script against this change and
+against `main`: 10 of 10 checks passed here, and 1 of 10 on `main`.

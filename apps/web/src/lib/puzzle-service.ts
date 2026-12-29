@@ -71,7 +71,7 @@ export async function readSmallJson(
 export async function handleGetPuzzle(source: ContentSource, date: string, now: Date) {
   const lookup = await getPlayablePuzzle(source, date, now);
   if (!lookup.ok) return json({ error: lookup.error }, lookup.status);
-  return json(toPublicPuzzle(lookup.puzzle));
+  return json(toPublicPuzzle(lookup.puzzle, await source.previousDate(date)));
 }
 
 const BAD_ANSWER = 'Body must be JSON: { "choice": 0 | 1 | 2 }';

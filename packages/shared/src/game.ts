@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ROUNDS_PER_PUZZLE, STATEMENTS_PER_ROUND } from './categories';
+import { daysBetween } from './dates';
 import {
   AnswerResultSchema,
   type AnswerResult,
@@ -241,12 +242,23 @@ export function previousDate(date: string): string {
 }
 
 /**
- * Record a finished day. Idempotent for the same date. The streak continues only if the
- * last finished day was the day before; otherwise it restarts at 1 (PRD: a missed day resets).
+ * Record a finished day. Idempotent for the same date. The streak continues only if no puzzle was
+ * missed since the last finished day; otherwise it restarts at 1 (PRD: a missed day resets).
+ * `previousPuzzle` is the last day before this one that had a puzzle: days without one can't be
+ * missed (ADR 0019). When it isn't known, that's taken to be the day before.
  */
-export function recordCompletion(stats: Stats, date: string, dayScore: number): Stats {
-  if (stats.lastCompletedDate === date) return stats;
-  const streak = stats.lastCompletedDate === previousDate(date) ? stats.currentStreak + 1 : 1;
+export function recordCompletion(
+  stats: Stats,
+  date: string,
+  dayScore: number,
+  previousPuzzle: string = previousDate(date),
+): Stats {
+  const last = stats.lastCompletedDate;
+  if (last === date) return stats;
+  // An older day finished after a newer one counts as played, but the streak has moved on.
+  const late = last !== undefined && last > date;
+  const unbroken = last !== undefined && last >= previousPuzzle;
+  const streak = late ? stats.currentStreak : unbroken ? stats.currentStreak + 1 : 1;
   return {
     ...stats,
     played: stats.played + 1,
@@ -254,14 +266,39 @@ export function recordCompletion(stats: Stats, date: string, dayScore: number): 
     maxStreak: Math.max(stats.maxStreak, streak),
     perfectDays: stats.perfectDays + (dayScore === ROUNDS_PER_PUZZLE ? 1 : 0),
     histogram: stats.histogram.map((n, i) => (i === dayScore ? n + 1 : n)),
-    lastCompletedDate: date,
+    lastCompletedDate: late ? last : date,
   };
 }
 
 /** The streak to show today: it's already broken if neither today nor yesterday was finished. */
 export function displayedStreak(stats: Stats, today: string): number {
   const last = stats.lastCompletedDate;
-  return last === today || last === previousDate(today) ? stats.currentStreak : 0;
+  return last !== undefined && last >= previousDate(today) ? stats.currentStreak : 0;
+}
+
+/* ---------- A page left open past midnight ---------- */
+
+/** Whether the player has done anything yet: marked a truth or chosen a lie. */
+const isStarted = (state: GameState) =>
+  state.rounds.some((r) => r.choice !== undefined || r.truths.length > 0);
+
+/**
+ * What a page showing `state` should do now that the local date is `today`:
+ * - `stay`: it's still that puzzle's day.
+ * - `reload`: the player just came back to the page, so show them today.
+ * - `offer`: say today's puzzle is ready, but leave the screen alone. Either they're looking at
+ *   it, or they came back to a half-finished game from yesterday, which still counts for their
+ *   streak. Any older and the server no longer checks its answers.
+ */
+export function dayChange(
+  state: GameState,
+  today: string,
+  returning: boolean,
+): 'stay' | 'offer' | 'reload' {
+  const days = daysBetween(state.date, today);
+  if (days <= 0) return 'stay';
+  const canFinish = days === 1 && isStarted(state) && !isFinished(state);
+  return returning && !canFinish ? 'reload' : 'offer';
 }
 
 /* ---------- Local time ---------- */

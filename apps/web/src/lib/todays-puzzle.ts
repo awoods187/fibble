@@ -12,8 +12,9 @@ export async function getTodaysPublicPuzzle(
   now: Date,
   { fallbackToFirstSample }: { fallbackToFirstSample: boolean },
 ): Promise<PublicPuzzle | null> {
-  const today = await getPlayablePuzzle(source, utcDateString(now), now);
-  if (today.ok) return toPublicPuzzle(today.puzzle);
+  const date = utcDateString(now);
+  const today = await getPlayablePuzzle(source, date, now);
+  if (today.ok) return toPublicPuzzle(today.puzzle, await source.previousDate(date));
   if (!fallbackToFirstSample) return null;
   const [first] = await source.listDates();
   if (!first) return null;

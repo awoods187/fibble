@@ -22,6 +22,11 @@ describe('GET /api/puzzle/[date] (route)', () => {
     expect(body.rounds).toHaveLength(5);
   });
 
+  it('says which day had the previous puzzle, so gaps keep streaks (ADR 0019)', async () => {
+    expect((await (await get('2026-11-25')).json()).previousDate).toBe('2026-11-24');
+    expect(await (await get('2026-11-24')).json()).not.toHaveProperty('previousDate');
+  });
+
   it.each(['2026-11-24', '2026-11-25'])('never returns answer fields (%s)', async (date) => {
     const body = await (await get(date)).json();
     const keys = allKeys(body);
