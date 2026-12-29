@@ -46,17 +46,17 @@ Scope to one package with `pnpm --filter @fibble/web test` (or `@fibble/shared`,
 
 ## Folder map
 
-| Path                 | What lives there                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/web/`          | Next.js App Router game. `src/app/api/` route handlers, `src/lib/content/` ContentSource, `src/lib/puzzle-service.ts` date gate and answer logic |
-| `packages/shared/`   | Zod schemas (`schema.ts`), categories, date gating, `toPublicPuzzle`, `buildAnswerResult`, `buildShareText`                                      |
-| `packages/db/`       | `PuzzleStore` over Neon Postgres, the migration SQL, `db:check` (ADR 0012, docs/hosting.md)                                                      |
-| `packages/pipeline/` | Typed stages (`src/stages/`), harvest (`src/harvest/`), record schemas (`src/schemas.ts`), `models.ts`, `prompts/example-v1/`, `evals/`          |
-| `tools/review/`      | Placeholder for the local review UI                                                                                                              |
-| `tools/security/`    | `check:secrets` scanner and repo guard tests (see `docs/security.md`)                                                                            |
-| `tools/icons/`       | `render-icons.mjs`: renders `apps/web/public/icons/icon.svg` to the PNG app icons with local Chrome                                              |
-| `content-example/`   | Three sample days, `"sample": true`                                                                                                              |
-| `docs/`              | `architecture.md`, `adr/`, `ai-development.md` (and the local-only `PRD.md`)                                                                     |
+| Path                 | What lives there                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/`          | Next.js App Router game. `src/app/api/` route handlers, `src/lib/content/` ContentSource, `src/lib/puzzle-service.ts` date gate and answer logic                    |
+| `packages/shared/`   | Zod schemas (`schema.ts`), categories, date gating, `toPublicPuzzle`, `buildAnswerResult`, `buildShareText`                                                         |
+| `packages/db/`       | `PuzzleStore` over Neon Postgres, the migration SQL, `db:check` (ADR 0012, docs/hosting.md)                                                                         |
+| `packages/pipeline/` | Typed stages (`src/stages/`), harvest (`src/harvest/`), record schemas (`src/schemas.ts`), `models.ts`, `prompts/example-v1/`, `evals/`                             |
+| `tools/review/`      | Placeholder for the local review UI                                                                                                                                 |
+| `tools/security/`    | `check:secrets` scanner and repo guard tests (see `docs/security.md`)                                                                                               |
+| `tools/icons/`       | `render-icons.mjs`: renders `apps/web/public/icons/icon.svg` to the PNG app icons with local Chrome. `preview.html`: the link preview card, with its render command |
+| `content-example/`   | Three sample days, `"sample": true`                                                                                                                                 |
+| `docs/`              | `architecture.md`, `adr/`, `ai-development.md` (and the local-only `PRD.md`)                                                                                        |
 
 ## Rules
 
