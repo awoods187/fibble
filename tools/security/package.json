@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "tsx scripts/check-secrets.ts"
+    "check": "tsx scripts/check-secrets.ts",
+    "check:puzzles": "tsx scripts/check-puzzles.ts"
   },
   "devDependencies": {
     "eslint": "catalog:",

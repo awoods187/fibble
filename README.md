@@ -111,6 +111,8 @@ pnpm dev                # http://localhost:3000 shows a sample round
 | `pnpm publish-days`     | Publish today through today + 3 to Postgres ([hosting](docs/hosting.md)) |
 | `pnpm db:check`         | Check a database role's connection and privileges                        |
 | `pnpm check:secrets`    | Scan for leaked keys ([security](docs/security.md))                      |
+| `pnpm check:puzzles`    | Check that no real puzzle could be committed                             |
+| `pnpm hooks:install`    | Once per clone: run both of those before every commit                    |
 | `pnpm format`           | Format with Prettier                                                     |
 
 Before the first `pnpm test:e2e`, and after a Playwright update, download its browsers:

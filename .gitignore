@@ -181,6 +181,11 @@ bank/
 spares/
 review-log/
 
+# Real prompts live in fibble-content too. Only the example-* folders are public.
+/packages/pipeline/prompts/*
+!/packages/pipeline/prompts/example-*/
+production-v*/
+
 # macOS folder settings
 .DS_Store
 
