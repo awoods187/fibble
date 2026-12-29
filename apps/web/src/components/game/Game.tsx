@@ -72,7 +72,7 @@ export function Game({ initialPuzzle }: Props) {
   const [error, setError] = useState<string | null>(null);
   /** The round (0-4) that was replaced while the player was on it, to say so. */
   const [replaced, setReplaced] = useState<number | null>(null);
-  /** Today's puzzle came out while this page was open on an older one. */
+  /** Today's puzzle is out, but this page is still open on an older one. */
   const [todayReady, setTodayReady] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** The game on screen, for code that runs outside a render. */
@@ -173,7 +173,7 @@ export function Game({ initialPuzzle }: Props) {
     return watchForNewDay({
       loadedFor: today,
       getGame: () => gameRef.current,
-      offer: () => setTodayReady(true),
+      setReady: setTodayReady,
       reload: () => window.location.reload(),
     });
   }, [today]);

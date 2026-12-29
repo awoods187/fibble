@@ -1,6 +1,6 @@
 import { toPublicPuzzle, utcDateString, type PublicPuzzle } from '@fibble/shared';
 import type { ContentSource } from './content';
-import { getPlayablePuzzle } from './puzzle-service';
+import { getPlayablePuzzle, withPreviousDate } from './puzzle-service';
 
 /**
  * Today's puzzle, as public data only (no answers). Uses the UTC date until
@@ -12,9 +12,8 @@ export async function getTodaysPublicPuzzle(
   now: Date,
   { fallbackToFirstSample }: { fallbackToFirstSample: boolean },
 ): Promise<PublicPuzzle | null> {
-  const date = utcDateString(now);
-  const today = await getPlayablePuzzle(source, date, now);
-  if (today.ok) return toPublicPuzzle(today.puzzle, await source.previousDate(date));
+  const today = await getPlayablePuzzle(source, utcDateString(now), now);
+  if (today.ok) return withPreviousDate(source, today.puzzle);
   if (!fallbackToFirstSample) return null;
   const [first] = await source.listDates();
   if (!first) return null;

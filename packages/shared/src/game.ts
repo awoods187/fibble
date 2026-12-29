@@ -278,26 +278,27 @@ export function displayedStreak(stats: Stats, today: string): number {
 
 /* ---------- A page left open past midnight ---------- */
 
-/** Whether the player has done anything yet: marked a truth or chosen a lie. */
-const isStarted = (state: GameState) =>
-  state.rounds.some((r) => r.choice !== undefined || r.truths.length > 0);
-
 /**
- * What a page showing `state` should do now that the local date is `today`:
- * - `stay`: it's still that puzzle's day.
- * - `reload`: the player just came back to the page, so show them today.
- * - `offer`: say today's puzzle is ready, but leave the screen alone. Either they're looking at
- *   it, or they came back to a half-finished game from yesterday, which still counts for their
- *   streak. Any older and the server no longer checks its answers.
+ * What a page showing `state` should do now that the local date is `today`. `returning` means the
+ * player just came back to the page, and `available` that today has a puzzle.
+ * - `stay`: leave the page alone.
+ * - `reload`: load the page again, to show today.
+ * - `offer`: say today's puzzle is ready, but leave the screen alone. Either the player is looking
+ *   at it, or they came back to yesterday's game before its results. That still counts for their
+ *   streak, so moving on is up to them. Any older and the server no longer checks its answers.
  */
 export function dayChange(
   state: GameState,
   today: string,
-  returning: boolean,
+  { returning, available }: { returning: boolean; available: boolean },
 ): 'stay' | 'offer' | 'reload' {
   const days = daysBetween(state.date, today);
   if (days <= 0) return 'stay';
-  const canFinish = days === 1 && isStarted(state) && !isFinished(state);
+  // With nothing to move on to, yesterday's game or results beat an empty page.
+  if (!available) return returning && days > 1 ? 'reload' : 'stay';
+  // Started once round 1 has been shown: someone still on the welcome screen just gets today's.
+  const started = state.rounds.some((r) => r.startedAt !== undefined);
+  const canFinish = days === 1 && started && state.current < ROUNDS_PER_PUZZLE;
   return returning && !canFinish ? 'reload' : 'offer';
 }
 

@@ -190,33 +190,59 @@ describe('streaks and stats', () => {
 });
 
 describe('dayChange: a page left open past midnight', () => {
-  const untouched = newGame('2026-11-25', 1);
-  const midGame = ok(markTruth(untouched, 0, 1));
-  const finished: GameState = {
-    ...untouched,
-    current: 5,
-    rounds: untouched.rounds.map((r, n) => ({ ...r, choice: 0, result: result(n + 1, 0, 0) })),
+  const welcome = newGame('2026-11-25', 1);
+  const shown = startRound(welcome, 0, 1000);
+  const answered: GameState = {
+    ...shown,
+    current: 4,
+    rounds: shown.rounds.map((r, n) => ({ ...r, choice: 0, result: result(n + 1, 0, 0) })),
   };
+  const results = nextRound(answered);
+  const back = { returning: true, available: true };
+  const looking = { returning: false, available: true };
 
   it('does nothing on the same day, or if the local date went back', () => {
-    for (const returning of [true, false]) {
-      expect(dayChange(finished, '2026-11-25', returning)).toBe('stay');
-      expect(dayChange(finished, '2026-11-24', returning)).toBe('stay');
+    for (const how of [back, looking]) {
+      expect(dayChange(results, '2026-11-25', how)).toBe('stay');
+      expect(dayChange(results, '2026-11-24', how)).toBe('stay');
     }
   });
 
   it('only offers the new day to someone looking at the page', () => {
-    for (const game of [untouched, midGame, finished]) {
-      expect(dayChange(game, '2026-11-26', false)).toBe('offer');
+    for (const game of [welcome, shown, answered, results]) {
+      expect(dayChange(game, '2026-11-26', looking)).toBe('offer');
     }
   });
 
   it('moves a returning player on, unless they can still finish yesterday', () => {
-    expect(dayChange(finished, '2026-11-26', true)).toBe('reload');
-    expect(dayChange(untouched, '2026-11-26', true)).toBe('reload');
-    expect(dayChange(midGame, '2026-11-26', true)).toBe('offer');
+    expect(dayChange(results, '2026-11-26', back)).toBe('reload');
+    expect(dayChange(welcome, '2026-11-26', back)).toBe('reload');
+    expect(dayChange(shown, '2026-11-26', back)).toBe('offer');
     // Two days on, the server no longer checks its answers.
-    expect(dayChange(midGame, '2026-11-27', true)).toBe('reload');
+    expect(dayChange(shown, '2026-11-27', back)).toBe('reload');
+  });
+
+  it('keeps a game where cards were only skipped, even back to the first one', () => {
+    let s = ok(skipCard(shown, 0, 0));
+    expect(dayChange(s, '2026-11-26', back)).toBe('offer');
+    s = ok(skipCard(ok(skipCard(s, 0, 1)), 0, 2));
+    expect(s.rounds[0]?.order).toEqual([0, 1, 2]);
+    expect(dayChange(s, '2026-11-26', back)).toBe('offer');
+  });
+
+  it('keeps the last reveal until the results have been seen', () => {
+    expect(isFinished(answered)).toBe(true);
+    expect(dayChange(answered, '2026-11-26', back)).toBe('offer');
+  });
+
+  it("keeps yesterday's game or results when today has no puzzle", () => {
+    for (const returning of [true, false]) {
+      for (const game of [shown, results]) {
+        expect(dayChange(game, '2026-11-26', { returning, available: false })).toBe('stay');
+      }
+    }
+    expect(dayChange(shown, '2026-11-27', { returning: true, available: false })).toBe('reload');
+    expect(dayChange(shown, '2026-11-27', { returning: false, available: false })).toBe('stay');
   });
 });
 
