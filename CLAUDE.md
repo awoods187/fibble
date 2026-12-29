@@ -11,7 +11,7 @@ model, and approved by a human. The product requirements live in `docs/PRD.md`, 
 
 Status: live in private launch (Fibble #1 is 2026-12-29). See `docs/STATUS.local.md` (rule 14). The pipeline (stages 1 to 7) and the database are built; the game
 plays a full day by swipe, tap, keys and list view, with motion and haptics, and installs as a PWA. Players can report a problem on any revealed card. Anonymous counts go to
-PostHog through `/api/event` (ADR 0016). Global stats are not built.
+PostHog through `/api/event` (ADR 0016), and so do problem reports and errors, for email alerts (ADR 0020). Global stats are not built.
 
 ## Commands
 

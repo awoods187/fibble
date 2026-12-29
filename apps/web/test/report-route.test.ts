@@ -1,29 +1,41 @@
 import type { NewReport } from '@fibble/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { submitReport } from '@/lib/client/api';
+import type { EventName, EventProperties } from '@/lib/event-service';
 import { MAX_BODY_BYTES } from '@/lib/puzzle-service';
 import { handleReport } from '@/lib/report-service';
 import { chooseReportSink } from '@/lib/reports';
-import { productionLikeSource } from './helpers';
+import { productionLikeSource, realSource } from './helpers';
 
 const NOW = new Date('2026-11-24T12:00:00Z');
 const REPORT = { date: '2026-11-24', round: 2, card: 1, reason: 'offensive' };
 
-function setup() {
+function setup(source = productionLikeSource() as ReturnType<typeof realSource>) {
   const stored: NewReport[] = [];
   const sink = { add: async (r: NewReport) => void stored.push(r) };
-  const post = (body: unknown, contentType = 'application/json', to = sink) =>
+  const counted: [EventName, EventProperties][] = [];
+  const events = {
+    capture: async (name: EventName, p: EventProperties) => void counted.push([name, p]),
+  };
+  const deferred: (() => Promise<void>)[] = [];
+  const post = (body: unknown, contentType = 'application/json', to = sink, count = events) =>
     handleReport(
-      productionLikeSource(),
+      source,
       to,
+      count,
       new Request('http://test/api/report', {
         method: 'POST',
         headers: { 'content-type': contentType },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       }),
       NOW,
+      (work) => void deferred.push(work),
     );
-  return { stored, post };
+  /** What runs once the reply has been sent. */
+  const afterReply = async () => {
+    for (const work of deferred.splice(0)) await work();
+  };
+  return { stored, counted, post, afterReply };
 }
 
 describe('POST /api/report', () => {
@@ -39,6 +51,48 @@ describe('POST /api/report', () => {
     expect(await res.json()).toEqual({ ok: true });
     const puzzle = (await productionLikeSource().getPuzzle('2026-11-24'))!;
     expect(stored).toEqual([{ ...REPORT, statement: puzzle.rounds[1]!.statements[1]!.text }]);
+  });
+
+  it("counts a stored report for the alert, after replying and without the card's text", async () => {
+    const { stored, counted, post, afterReply } = setup(realSource());
+    expect((await post(REPORT)).status).toBe(201);
+    expect([stored.length, counted.length]).toEqual([1, 0]);
+    await afterReply();
+    const puzzle = (await productionLikeSource().getPuzzle('2026-11-24'))!.puzzleNumber;
+    expect(counted).toEqual([
+      ['problem_reported', { date: '2026-11-24', round: 2, card: 2, reason: 'offensive', puzzle }],
+    ]);
+  });
+
+  it('counts nothing for sample days, replaced cards or reports that were not stored', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sample = setup();
+    await sample.post(REPORT);
+    await sample.afterReply();
+    expect(sample.counted).toEqual([]);
+
+    const real = setup(realSource());
+    await real.post({ ...REPORT, fingerprint: '00000000' });
+    await real.post(REPORT, 'application/json', {
+      add: async () => {
+        throw new Error('down');
+      },
+    });
+    await real.afterReply();
+    expect(real.counted).toEqual([]);
+  });
+
+  it('stores the report as usual when PostHog is down', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { stored, post, afterReply } = setup(realSource());
+    const res = await post(REPORT, 'application/json', undefined, {
+      capture: async () => {
+        throw new TypeError('secret-key refused');
+      },
+    });
+    await afterReply();
+    expect([res.status, stored.length]).toEqual([201, 1]);
+    expect(log.mock.calls).toEqual([['Event not counted: TypeError']]);
   });
 
   it("answers the same for every card and reason, so it can't hint at the lie", async () => {

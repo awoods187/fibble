@@ -1,9 +1,29 @@
-import { EXAMPLE_CONTENT_DIR } from '@/lib/content';
+import type { Puzzle } from '@fibble/shared';
+import { type ContentSource, EXAMPLE_CONTENT_DIR } from '@/lib/content';
 import { FileContentSource } from '@/lib/content/file-content-source';
 
 /** The sample days, with archive access off so date gating behaves like production. */
 export const productionLikeSource = () => new FileContentSource(EXAMPLE_CONTENT_DIR, false);
 export const exampleSource = () => new FileContentSource(EXAMPLE_CONTENT_DIR, true);
+
+/** A sample day served as if it were a real one, since samples are never counted. */
+export const realSource = (): ContentSource => ({
+  allowArchive: false,
+  listDates: () => productionLikeSource().listDates(),
+  previousDate: (date) => productionLikeSource().previousDate(date),
+  getPuzzle: async (date) => {
+    const puzzle = await productionLikeSource().getPuzzle(date);
+    return puzzle && ({ ...puzzle, sample: undefined } as Puzzle);
+  },
+});
+
+/** Every read fails, as in a database outage. */
+export const brokenSource = (): ContentSource => {
+  const fail = async () => {
+    throw new TypeError('secret-host refused');
+  };
+  return { allowArchive: false, listDates: fail, previousDate: fail, getPuzzle: fail };
+};
 
 export const FORBIDDEN_KEYS = ['lieIndex', 'lieNote', 'expansion', 'source', 'sources'];
 

@@ -34,6 +34,7 @@ describe('secrets never reach the browser', () => {
       /from ['"]@\/lib\/puzzle-service/,
       /from ['"]@\/lib\/todays-puzzle/,
       /from ['"]@\/lib\/event/,
+      /from ['"]@\/lib\/(server-errors|health-service|report)/,
       /from ['"](node:)?(fs|child_process|path)(\/promises)?['"]/,
       /from ['"]@fibble\/pipeline/,
       /process\.env\.(?!NODE_ENV\b)/,

@@ -30,4 +30,4 @@ report could spoil the day. ADR 0012 left the database role for player-written d
 - Anyone can send many reports, and duplicates can't be spotted without identifying players.
   So counts are a hint, not proof: check the card before acting. The Vercel rate limit on
   `/api/` is the main defence.
-- Nothing notifies Andy of a new report; they have to be checked.
+- Nothing notified Andy of a new report at first. [ADR 0020](0020-alerts.md) added an hourly email.

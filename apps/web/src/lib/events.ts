@@ -1,5 +1,5 @@
 import { readSecret } from '@fibble/db';
-import type { EventSink } from './event-service';
+import type { EventName, EventProperties, EventSink } from './event-service';
 
 /** PostHog's US cloud. Set `POSTHOG_HOST` to https://eu.i.posthog.com for an EU project. */
 export const DEFAULT_POSTHOG_HOST = 'https://us.i.posthog.com';
@@ -50,7 +50,26 @@ export function chooseEventSink(
   return postHogSink(readSecret('POSTHOG_KEY', env), env.POSTHOG_HOST || undefined);
 }
 
+/** A bad setting only turns counting off: reports and error handling ask for this too. */
 export function getEventSink(): EventSink | undefined {
-  sink ??= chooseEventSink();
+  try {
+    sink ??= chooseEventSink();
+  } catch (e) {
+    console.error(`Counting is off: ${e instanceof Error ? e.name : 'unknown error'}`);
+  }
   return sink;
+}
+
+/** Send one event. Counting must never break anything, so a failure is only logged. */
+export async function captureQuietly(
+  sink: EventSink,
+  name: EventName,
+  properties: EventProperties,
+): Promise<void> {
+  try {
+    await sink.capture(name, properties);
+  } catch (e) {
+    // Log only the error's class: its text could include the request.
+    console.error(`Event not counted: ${e instanceof Error ? e.name : 'unknown error'}`);
+  }
 }

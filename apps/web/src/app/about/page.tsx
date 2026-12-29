@@ -108,8 +108,9 @@ export default function AboutPage() {
           There are no accounts and no cookies. Your progress, streak and stats are stored only on
           this device, in your browser’s local storage. The server sees which card you chose in each
           round so it can check your answer. If you report a card, we store the card, the reason and
-          the time, and nothing about you. Fibble itself stores nothing about who you are; like any
-          website, its host keeps short-lived request logs.
+          the time, and count the report so we hear about it, with nothing about you. Fibble itself
+          stores nothing about who you are; like any website, its host keeps short-lived request
+          logs.
         </p>
         <p>
           We count how the game is going: days started and finished, scores, which rounds fooled
@@ -118,7 +119,12 @@ export default function AboutPage() {
           back, your browser also says when it’s your first finished Fibble, and when that was
           exactly 1, 7 or 30 days ago. The counts are kept by PostHog, an analytics service; your
           browser never contacts it. If your browser sends a Global Privacy Control or Do Not Track
-          signal, nothing is counted.
+          signal, it sends none of these counts.
+        </p>
+        <p>
+          So that we can fix things quickly, we also count when you see our error page, and when our
+          server fails or gets a report. Those say what broke, never who was playing. The last two
+          come from our server, so they’re counted whatever your browser asks.
         </p>
       </Section>
 

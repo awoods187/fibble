@@ -657,3 +657,26 @@ would notice a real puzzle, and that the secret scanner missed 6 of 9 fake keys.
 The next PR added a pre-commit hook for both checks, and ignored private prompts. The hook doesn't
 run the test suite: git points a hook's commands at the real repo's index, and some of these tests
 build scratch repos, so they could have written to the real one.
+
+### Follow-up: alerts
+
+Problem reports, errors and outages now lead to an email ([ADR 0020](adr/0020-alerts.md)). Claude
+proposed the approach and Andy agreed to it before any code was written: PostHog's own alerts, plus an
+outside uptime service, instead of adding Sentry.
+
+The obvious health page would have caused the outage it was meant to catch. An uptime service asks
+every few minutes, and each query wakes the database, which on Neon's free plan may only be awake for
+about 400 hours a month. It now asks once an hour, and more often only while something is wrong.
+
+Unit tests can't show what the built server sends, so one script ran it against a fake database and a
+fake PostHog, through an outage and back. It confirmed that no error text left the server, that three
+health checks made one query, and that a report is still stored when PostHog is down.
+
+A review then found that some alerts would never have arrived. When a page failed, the count was sent
+as the reply ended, and Vercel may stop a server at that moment. When the API failed, the player
+waited for PostHog. The script had missed both, because its fake PostHog answered at once and its
+server never stopped; it now answers slowly, and checks what Vercel is asked to wait for. The review
+also found that `/api/health` skips the code every page runs through, so a second check watches a page.
+
+The first fix was Vercel's own package, which Andy approved. It turned out to bring 16 others along for
+one function, and Next documents how to call that function directly, so it was taken out again.

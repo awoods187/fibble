@@ -146,9 +146,18 @@ describe('client analytics', () => {
       const a = await load();
       a.trackStarted(DATE, true);
       a.trackSourceOpened(DATE);
+      a.trackErrorPage(new Error('x'));
       expect(send).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    [Object.assign(new Error('x'), { digest: '123' }), 'server'],
+    [new TypeError('secret-host refused'), 'browser'],
+  ])('counts the error page, saying only where it broke (%#)', async (error, cause) => {
+    (await load()).trackErrorPage(error);
+    expect(sent()).toEqual([{ event: 'error_page_shown', cause }]);
+  });
 
   it('never breaks the game when storage is blocked or the network is down', async () => {
     visit('', fakeStorage(true));
@@ -157,5 +166,7 @@ describe('client analytics', () => {
     expect(() => a.trackSourceOpened(DATE)).not.toThrow();
     a.trackSourceOpened(DATE);
     expect(send).toHaveBeenCalledTimes(1);
+    send.mockRejectedValueOnce(new TypeError('offline'));
+    expect(() => a.trackErrorPage(new Error('x'))).not.toThrow();
   });
 });

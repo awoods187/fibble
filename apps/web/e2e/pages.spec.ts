@@ -40,13 +40,22 @@ test.describe('when the site breaks', () => {
     await cp(EXAMPLE_CONTENT, CONTENT_SWITCH, { recursive: true });
   };
 
-  test('players see our error page, and Try again works once it is fixed', async ({ page }) => {
+  test('players see our error page, and Try again works once it is fixed', async ({
+    page,
+    request,
+  }) => {
     await breakContent();
+    const counted = page.waitForRequest('**/api/event');
     await openGame(page);
     await expect(page.getByRole('heading', { name: 'Something went wrong.' })).toBeVisible();
     await expect(page.locator('body')).not.toContainText(/ENOTDIR|digest|Error:/);
+    // What the alerts watch (ADR 0020): the count, which works without the content, and the health page.
+    expect((await counted).postDataJSON()).toEqual({ event: 'error_page_shown', cause: 'server' });
+    expect((await (await counted).response())?.status()).toBe(202);
+    expect((await request.get('/api/health')).status()).toBe(503);
 
     await repairContent();
+    expect((await request.get('/api/health')).status()).toBe(200);
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(roundHeading(page, 1)).toBeVisible();
   });

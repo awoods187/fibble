@@ -11,6 +11,7 @@ import {
   type Puzzle,
 } from '@fibble/shared';
 import type { ContentSource } from './content';
+import { noteServerError } from './server-errors';
 
 /**
  * Server-side puzzle access with date gating. Every route goes through
@@ -81,6 +82,8 @@ export async function withPreviousDate(
     previous = await source.previousDate(puzzle.date);
   } catch (e) {
     console.error(`No previous puzzle date (${e instanceof Error ? e.name : 'unknown error'})`);
+    // Players won't notice, but streaks would break after the next gap.
+    noteServerError('previous puzzle date', e);
   }
   return toPublicPuzzle(puzzle, previous);
 }
