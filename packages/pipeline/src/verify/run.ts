@@ -64,6 +64,28 @@ export function formatEvidence(evidence: Evidence[]): string {
   return evidence.map((e, i) => `[${i + 1}] ${e.title} (${e.url})\n${e.snippet}`).join('\n\n');
 }
 
+/**
+ * The same evidence, marked off as other people's text. Each item sits in its own tag, and `<` is
+ * escaped inside it, so nothing written on a page can close its item or pose as another one.
+ * For prompts with {{evidence_items}}. Prompts with {{evidence}} still get formatEvidence.
+ */
+export function fenceEvidence(evidence: Evidence[]): string {
+  if (!evidence.length) return '(no results)';
+  const escape = (s: string) => s.replaceAll('<', '&lt;');
+  const oneLine = (s: string) => escape(s).replace(/\s+/g, ' ').trim();
+  return evidence
+    .map((e, i) =>
+      [
+        `<item n="${i + 1}">`,
+        `Title: ${oneLine(e.title)}`,
+        `URL: ${oneLine(e.url)}`,
+        `Text: ${escape(e.snippet)}`,
+        '</item>',
+      ].join('\n'),
+    )
+    .join('\n');
+}
+
 /** Keep the first hit per URL, interleaving sources so neither crowds the other out. */
 export function mergeEvidence(groups: Evidence[][], max: number): Evidence[] {
   const out: Evidence[] = [];
@@ -291,6 +313,7 @@ export async function verifyLies(
       user: render(opts.prompts.judge.user, {
         statement: lie.text,
         evidence: formatEvidence(evidence),
+        evidence_items: fenceEvidence(evidence),
       }),
       schema: JudgeSchema,
       maxTokens: JUDGE_MAX_TOKENS,

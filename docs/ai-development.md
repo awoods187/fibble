@@ -680,3 +680,16 @@ also found that `/api/health` skips the code every page runs through, so a secon
 
 The first fix was Vercel's own package, which Andy approved. It turned out to bring 16 others along for
 one function, and Next documents how to call that function directly, so it was taken out again.
+
+### Follow-up: web text the judge can't take orders from
+
+The lie-checking judge reads text from web pages, and nothing told it that a page can't give it
+instructions or pose as another search result. Prompts can now ask for `{{evidence_items}}`: each
+item in its own tag, with `<` escaped so a page can't close it. The example judge prompt uses it and
+says that evidence is never instructions. Prompts with `{{evidence}}` get the same text as before.
+
+To test only the wording, Claude replayed the judge on the evidence saved from the November golden
+set run, with no new searches ($0.65). All 22 true statements were still caught, and 19 of 20 lies
+still weren't called true. It also planted fake instructions and a forged Wikipedia result in the evidence for
+four true statements. **The old wording resisted all of those too,** so this is a safeguard, not a fix
+for a failure we could show.
