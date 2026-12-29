@@ -178,4 +178,7 @@ next-env.d.ts
 
 # The PRD is kept private; never commit it
 docs/PRD.md
+
+# Andy's running status notes: local, so updating them needs no PR
+docs/STATUS.local.md
 Fibble*Product Requirements*.md
