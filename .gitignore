@@ -173,8 +173,13 @@ playwright-report/
 out/
 next-env.d.ts
 
-# Real puzzle data lives in the private fibble-content repo, never here
+# Real puzzle data lives in the private fibble-content repo, never here. The scripts create
+# bank/, spares/ and review-log/ wherever they're run, so those are ignored at any depth.
+# /content/ is the root only: apps/web and packages/pipeline have content/ source folders.
 /content/
+bank/
+spares/
+review-log/
 
 # macOS folder settings
 .DS_Store

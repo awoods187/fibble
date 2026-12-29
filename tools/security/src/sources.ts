@@ -5,7 +5,7 @@ import { type Finding, MAX_FILE_BYTES, scanBuffer, type ScanOptions } from './sc
 
 /** Where the bytes to scan come from. */
 export type Source =
-  /** Tracked files plus untracked files git doesn't ignore: what could be committed. */
+  /** Every committable file. */
   | { kind: 'repo'; root: string }
   /** The staged version of each staged file: what this commit would contain. */
   | { kind: 'staged'; root: string }
@@ -18,6 +18,11 @@ function git(root: string, args: string[]): Buffer {
 
 function nulList(buf: Buffer): string[] {
   return buf.toString('utf8').split('\0').filter(Boolean);
+}
+
+/** Tracked files plus untracked files git doesn't ignore: what could be committed. */
+export function committableFiles(root: string): string[] {
+  return nulList(git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']));
 }
 
 async function walk(dir: string): Promise<string[]> {
@@ -46,7 +51,7 @@ export async function scanSource(
 
   const names =
     source.kind === 'repo'
-      ? nulList(git(source.root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']))
+      ? committableFiles(source.root)
       : nulList(git(source.root, ['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR']));
 
   for (const name of names) {
